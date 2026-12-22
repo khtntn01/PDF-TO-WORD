@@ -22,8 +22,10 @@ import {
   buildKeysCsvContent,
   checkForAppUpdate,
   compareSemver,
+  computeTrialStatus,
   evaluateCsvRecordForDevice,
   generateLicenseBatch,
+  loadLocalTrialAnchor,
   normalizeGoogleSheetCsvUrl,
   parseGoogleSheetKeyRecords,
 } from '../licenseEngine';
@@ -478,5 +480,65 @@ Nội dung bên trái hình vẽ
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('enforces 30-day trial expiration, anti-clock-rollback, and anti-tamper persistence', () => {
+    const start = Date.UTC(2026, 0, 1, 0, 0, 0);
+    const dayMs = 86_400_000;
+
+    // Day 1: 30 days remaining
+    const d1 = computeTrialStatus({
+      deviceId: 'BHT-WIN-ABC123',
+      firstRunAt: start,
+      lastSeenAt: start,
+      nowMs: start + 1000,
+    });
+    expect(d1.isExpired).toBe(false);
+    expect(d1.daysRemaining).toBe(30);
+
+    // Day 30 (29 full days elapsed): 1 day remaining
+    const d29 = computeTrialStatus({
+      deviceId: 'BHT-WIN-ABC123',
+      firstRunAt: start,
+      lastSeenAt: start + 29 * dayMs,
+      nowMs: start + 29 * dayMs + 3600_000,
+    });
+    expect(d29.isExpired).toBe(false);
+    expect(d29.daysRemaining).toBe(1);
+
+    // Day 31: expired
+    const d31 = computeTrialStatus({
+      deviceId: 'BHT-WIN-ABC123',
+      firstRunAt: start,
+      lastSeenAt: start + 30 * dayMs,
+      nowMs: start + 30 * dayMs + 1,
+    });
+    expect(d31.isExpired).toBe(true);
+    expect(d31.daysRemaining).toBe(0);
+
+    // Rolling system clock back cannot revive trial once lastSeenAt crossed 30 days
+    const rollback = computeTrialStatus({
+      deviceId: 'BHT-WIN-ABC123',
+      firstRunAt: start,
+      lastSeenAt: start + 31 * dayMs,
+      nowMs: start + 5 * dayMs,
+    });
+    expect(rollback.isExpired).toBe(true);
+    expect(rollback.daysRemaining).toBe(0);
+
+    // Tampered flag immediately expires trial
+    const tampered = computeTrialStatus({
+      deviceId: 'BHT-WIN-ABC123',
+      firstRunAt: start,
+      lastSeenAt: start,
+      nowMs: start + 1000,
+      tampered: true,
+    });
+    expect(tampered.isExpired).toBe(true);
+    expect(tampered.daysRemaining).toBe(0);
+
+    const anchor = loadLocalTrialAnchor(start);
+    expect(anchor.tampered).toBe(false);
+    expect(anchor.firstRunAt).toBe(start);
   });
 });

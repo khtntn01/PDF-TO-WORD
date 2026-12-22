@@ -4,12 +4,14 @@ import type {
   GoogleSheetKeyRecord,
   GoogleSheetLicenseConfig,
   LicenseActivation,
+  TrialStatus,
 } from '../types';
 
 const DEVICE_ID_STORAGE_KEY = 'bht_pdf2word_device_id_v1';
 const LICENSE_STORAGE_KEY = 'bht_pdf2word_license_v1';
 const LICENSE_CONFIG_STORAGE_KEY = 'bht_pdf2word_license_cfg_v1';
-
+const TRIAL_STORAGE_KEY = 'bht_pdf2word_trial_v1';
+const DAY_MS = 86_400_000;
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function safeStorageGet(key: string): string | null {
@@ -40,6 +42,53 @@ function safeStorageRemove(key: string): void {
   }
 }
 
+function signClientTrial(deviceId: string, firstRunAt: number, lastSeenAt: number): string {
+  const raw = `BHT_T30|${deviceId}|${firstRunAt}|${lastSeenAt}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i << 3);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function computeTrialStatus(params: {
+  deviceId: string;
+  firstRunAt: number;
+  lastSeenAt: number;
+  nowMs?: number;
+  tampered?: boolean;
+  persistedInDesktop?: boolean;
+  totalDays?: number;
+}): TrialStatus {
+  const totalDays = params.totalDays ?? APP_INFO.trialDays;
+  const nowMs = params.nowMs ?? Date.now();
+  const effectiveNow = Math.max(nowMs, params.lastSeenAt || nowMs);
+  const elapsedMs = Math.max(0, effectiveNow - params.firstRunAt);
+  const limitMs = totalDays * DAY_MS;
+  const tampered = Boolean(params.tampered);
+
+  const daysUsed = tampered ? totalDays : Math.floor(elapsedMs / DAY_MS);
+  const isExpired = tampered || elapsedMs >= limitMs;
+  const daysRemaining = isExpired ? 0 : Math.max(1, Math.ceil((limitMs - elapsedMs) / DAY_MS));
+
+  return {
+    deviceId: params.deviceId,
+    firstRunAt: params.firstRunAt,
+    lastSeenAt: effectiveNow,
+    daysUsed,
+    daysRemaining,
+    totalDays,
+    isExpired,
+    tampered,
+    persistedInDesktop: Boolean(params.persistedInDesktop),
+  };
+}
+
 export function getOrCreateDeviceId(): string {
   const existing = safeStorageGet(DEVICE_ID_STORAGE_KEY);
   if (existing && existing.trim()) return existing.trim();
@@ -53,15 +102,85 @@ export function getOrCreateDeviceId(): string {
   return created;
 }
 
+export function loadLocalTrialAnchor(nowMs = Date.now()): {
+  deviceId: string;
+  firstRunAt: number;
+  lastSeenAt: number;
+  tampered: boolean;
+} {
+  const deviceId = getOrCreateDeviceId();
+  const raw = safeStorageGet(TRIAL_STORAGE_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        deviceId?: string;
+        firstRunAt?: number;
+        lastSeenAt?: number;
+        sig?: string;
+      };
+      if (
+        parsed.firstRunAt &&
+        parsed.lastSeenAt &&
+        parsed.sig === signClientTrial(parsed.deviceId || deviceId, parsed.firstRunAt, parsed.lastSeenAt)
+      ) {
+        const nextLastSeen = Math.max(nowMs, parsed.lastSeenAt);
+        if (nextLastSeen !== parsed.lastSeenAt) {
+          saveLocalTrialAnchor(parsed.deviceId || deviceId, parsed.firstRunAt, nextLastSeen);
+        }
+        return {
+          deviceId: parsed.deviceId || deviceId,
+          firstRunAt: parsed.firstRunAt,
+          lastSeenAt: nextLastSeen,
+          tampered: false,
+        };
+      }
+      return {
+        deviceId,
+        firstRunAt: nowMs - (APP_INFO.trialDays + 1) * DAY_MS,
+        lastSeenAt: nowMs,
+        tampered: true,
+      };
+    } catch {
+      return {
+        deviceId,
+        firstRunAt: nowMs - (APP_INFO.trialDays + 1) * DAY_MS,
+        lastSeenAt: nowMs,
+        tampered: true,
+      };
+    }
+  }
+
+  saveLocalTrialAnchor(deviceId, nowMs, nowMs);
+  return {
+    deviceId,
+    firstRunAt: nowMs,
+    lastSeenAt: nowMs,
+    tampered: false,
+  };
+}
+
+export function saveLocalTrialAnchor(deviceId: string, firstRunAt: number, lastSeenAt: number): void {
+  safeStorageSet(DEVICE_ID_STORAGE_KEY, deviceId);
+  safeStorageSet(
+    TRIAL_STORAGE_KEY,
+    JSON.stringify({
+      deviceId,
+      firstRunAt,
+      lastSeenAt,
+      sig: signClientTrial(deviceId, firstRunAt, lastSeenAt),
+    })
+  );
+}
+
 export function loadLicenseConfig(): GoogleSheetLicenseConfig {
   const raw = safeStorageGet(LICENSE_CONFIG_STORAGE_KEY);
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Partial<GoogleSheetLicenseConfig>;
       return {
-        sheetUrl: (parsed.sheetUrl ?? APP_INFO.defaultLicenseSheetUrl).trim(),
-        updateUrl: (parsed.updateUrl ?? APP_INFO.defaultUpdateManifestUrl).trim(),
-        adminSecret: parsed.adminSecret ?? '',
+        sheetUrl: (APP_INFO.defaultLicenseSheetUrl || parsed.sheetUrl || '').trim(),
+        updateUrl: (APP_INFO.defaultUpdateManifestUrl || parsed.updateUrl || '').trim(),
+        adminSecret: '',
       };
     } catch {
       // fall through to defaults
@@ -72,10 +191,6 @@ export function loadLicenseConfig(): GoogleSheetLicenseConfig {
     updateUrl: APP_INFO.defaultUpdateManifestUrl,
     adminSecret: '',
   };
-}
-
-export function saveLicenseConfig(cfg: GoogleSheetLicenseConfig): void {
-  safeStorageSet(LICENSE_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
 }
 
 export function loadSavedLicense(): LicenseActivation | null {
@@ -90,10 +205,93 @@ export function loadSavedLicense(): LicenseActivation | null {
 
 export function saveLicenseActivation(license: LicenseActivation): void {
   safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(license));
+  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+    fetch('/__bht_api/license', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ license }),
+    }).catch(() => {});
+  }
 }
 
 export function clearSavedLicense(): void {
   safeStorageRemove(LICENSE_STORAGE_KEY);
+  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+    fetch('/__bht_api/license', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ license: null }),
+    }).catch(() => {});
+  }
+}
+
+/**
+ * Synchronizes trial & license status with Windows Desktop Registry/disk anchors when running in Electron,
+ * ensuring uninstalling and reinstalling the application cannot reset the 30-day trial window.
+ */
+export async function syncTrialAndLicenseWithHost(): Promise<{
+  trial: TrialStatus;
+  license: LicenseActivation | null;
+}> {
+  const localAnchor = loadLocalTrialAnchor();
+  const localLicense = loadSavedLicense();
+
+  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+    try {
+      const res = await fetch('/__bht_api/trial-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstRunMs: localAnchor.tampered ? 0 : localAnchor.firstRunAt,
+          lastSeenMs: localAnchor.lastSeenAt,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const host = (await res.json()) as {
+          ok?: boolean;
+          isDesktop?: boolean;
+          deviceId?: string;
+          firstRunMs?: number;
+          lastSeenMs?: number;
+          tampered?: boolean;
+          license?: LicenseActivation | null;
+        };
+        if (host.ok && host.deviceId && host.firstRunMs && host.lastSeenMs) {
+          saveLocalTrialAnchor(host.deviceId, host.firstRunMs, host.lastSeenMs);
+          if (host.license && host.license.status === 'active') {
+            safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(host.license));
+          } else if (localLicense && localLicense.status === 'active') {
+            // Sync local activated key up to host registry if needed
+            saveLicenseActivation(localLicense);
+          }
+          return {
+            trial: computeTrialStatus({
+              deviceId: host.deviceId,
+              firstRunAt: host.firstRunMs,
+              lastSeenAt: host.lastSeenMs,
+              tampered: Boolean(host.tampered || localAnchor.tampered),
+              persistedInDesktop: Boolean(host.isDesktop),
+            }),
+            license: host.license || localLicense,
+          };
+        }
+      }
+    } catch {
+      // Static web server without Electron IPC endpoint -> stay with client anchor
+    }
+  }
+
+  return {
+    trial: computeTrialStatus({
+      deviceId: localAnchor.deviceId,
+      firstRunAt: localAnchor.firstRunAt,
+      lastSeenAt: localAnchor.lastSeenAt,
+      tampered: localAnchor.tampered,
+      persistedInDesktop: false,
+    }),
+    license: localLicense,
+  };
 }
 
 /**
@@ -298,7 +496,6 @@ export function isDateExpired(expiresAt: string, now = new Date()): boolean {
   const s = expiresAt.trim();
   if (!s || /vĩnh viễn|vinh vien|lifetime|forever|khong/i.test(s)) return false;
 
-  // Support YYYY-MM-DD and DD/MM/YYYY
   let target: Date | null = null;
   const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (iso) {
@@ -331,7 +528,7 @@ export function evaluateCsvRecordForDevice(
       lastCheckedAt: nowIso,
       deviceId,
       source: 'sheet_csv',
-      message: 'Mã bản quyền này đã bị thu hồi / khóa trên Google Sheet.',
+      message: 'Mã bản quyền này đã bị thu hồi / khóa bởi tác giả.',
     };
   }
 
@@ -387,7 +584,6 @@ async function postAppsScriptJson<T>(
   scriptUrl: string,
   payload: Record<string, unknown>
 ): Promise<T> {
-  // text/plain avoids CORS preflight OPTIONS against Google Apps Script Web Apps
   const res = await fetch(scriptUrl.trim(), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -395,24 +591,24 @@ async function postAppsScriptJson<T>(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Google Apps Script trả về HTTP ${res.status}`);
+    throw new Error(`Máy chủ bản quyền Google Sheet trả về HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }
 
 export async function activateLicenseWithGoogleSheet(params: {
   key: string;
-  sheetUrl: string;
+  sheetUrl?: string;
   deviceId: string;
 }): Promise<LicenseActivation> {
   const cleanKey = params.key.trim().toUpperCase();
-  const url = params.sheetUrl.trim();
+  const url = (params.sheetUrl ?? APP_INFO.defaultLicenseSheetUrl).trim();
   if (!cleanKey) {
     throw new Error('Vui lòng nhập mã Key kích hoạt bản quyền.');
   }
   if (!url) {
     throw new Error(
-      'Chưa cấu hình URL Google Apps Script hoặc Google Sheet CSV trong mục Quản lý Key.'
+      `Phần mềm chưa được gắn link Google Sheet bản quyền từ tác giả ${APP_INFO.author}. Vui lòng liên hệ tác giả để nhận bản cập nhật hoặc cấu hình Google Sheet.`
     );
   }
 
@@ -457,7 +653,7 @@ export async function activateLicenseWithGoogleSheet(params: {
       message:
         data.message ||
         (normalizedStatus === 'active'
-          ? 'Đã kích hoạt bản quyền qua Google Sheet Apps Script.'
+          ? 'Đã kích hoạt bản quyền thành công.'
           : 'Mã Key không hợp lệ.'),
     };
     if (normalizedStatus === 'active') {
@@ -469,9 +665,7 @@ export async function activateLicenseWithGoogleSheet(params: {
   const csvUrl = normalizeGoogleSheetCsvUrl(url);
   const res = await fetch(csvUrl, { cache: 'no-store', redirect: 'follow' });
   if (!res.ok) {
-    throw new Error(
-      `Không đọc được Google Sheet (HTTP ${res.status}). Hãy đảm bảo Sheet đã bật Chia sẻ công khai (Bất kỳ ai có đường liên kết đều xem được) hoặc Xuất bản lên web dạng CSV.`
-    );
+    throw new Error(`Không kiểm tra được bản quyền trực tuyến (HTTP ${res.status}).`);
   }
   const csvText = await res.text();
   const records = parseGoogleSheetKeyRecords(csvText);
@@ -485,7 +679,7 @@ export async function activateLicenseWithGoogleSheet(params: {
       lastCheckedAt: nowIso,
       deviceId: params.deviceId,
       source: 'sheet_csv',
-      message: 'Không tìm thấy mã Key này trong Google Sheet.',
+      message: `Mã Key không tồn tại trên hệ thống bản quyền của tác giả ${APP_INFO.author}.`,
     };
   }
   const evaluated = evaluateCsvRecordForDevice(matched, params.deviceId);
@@ -493,113 +687,6 @@ export async function activateLicenseWithGoogleSheet(params: {
     saveLicenseActivation(evaluated);
   }
   return evaluated;
-}
-
-export async function fetchKeysFromGoogleSheet(
-  sheetUrl: string,
-  adminSecret = ''
-): Promise<GoogleSheetKeyRecord[]> {
-  const url = sheetUrl.trim();
-  if (!url) {
-    throw new Error('Hãy dán URL Google Apps Script hoặc link Google Sheet trước.');
-  }
-
-  if (isAppsScriptUrl(url)) {
-    const query = new URLSearchParams({
-      action: 'listKeys',
-      adminSecret,
-    });
-    const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}${query.toString()}`, {
-      cache: 'no-store',
-      redirect: 'follow',
-    });
-    if (!res.ok) {
-      throw new Error(`Không tải được danh sách Key (HTTP ${res.status})`);
-    }
-    const json = (await res.json()) as {
-      ok?: boolean;
-      error?: string;
-      keys?: Array<Partial<GoogleSheetKeyRecord>>;
-    };
-    if (json.ok === false) {
-      throw new Error(json.error || 'Sai mật khẩu quản trị hoặc lỗi Google Apps Script.');
-    }
-    return (json.keys || []).map((k) => ({
-      key: String(k.key || '').toUpperCase(),
-      status: String(k.status || 'ACTIVE').toUpperCase(),
-      tier: String(k.tier || 'PRO'),
-      expiresAt: String(k.expiresAt || 'Vĩnh viễn'),
-      maxDevices: Number(k.maxDevices) || 1,
-      usedDevices: Array.isArray(k.usedDevices)
-        ? k.usedDevices.map(String)
-        : typeof k.usedDevices === 'string'
-        ? String(k.usedDevices)
-            .split(/[;,]/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [],
-      note: String(k.note || ''),
-      activatedAt: String(k.activatedAt || ''),
-    }));
-  }
-
-  const csvUrl = normalizeGoogleSheetCsvUrl(url);
-  const res = await fetch(csvUrl, { cache: 'no-store', redirect: 'follow' });
-  if (!res.ok) {
-    throw new Error(`Không đọc được Google Sheet CSV (HTTP ${res.status})`);
-  }
-  return parseGoogleSheetKeyRecords(await res.text());
-}
-
-export async function createKeysInGoogleSheet(params: {
-  scriptUrl: string;
-  adminSecret: string;
-  records: GoogleSheetKeyRecord[];
-}): Promise<{ ok: boolean; addedCount: number; message: string }> {
-  const url = params.scriptUrl.trim();
-  if (!isAppsScriptUrl(url)) {
-    throw new Error(
-      'Để ghi trực tiếp Key lên Google Sheet cần dùng URL Web App của Google Apps Script (/exec). Bạn vẫn có thể tạo Key và tải file CSV để nhập vào Google Sheet.'
-    );
-  }
-  const data = await postAppsScriptJson<{
-    ok?: boolean;
-    addedCount?: number;
-    error?: string;
-    message?: string;
-  }>(url, {
-    action: 'createKeys',
-    adminSecret: params.adminSecret,
-    records: params.records,
-  });
-  if (!data.ok) {
-    throw new Error(data.error || data.message || 'Không ghi được Key lên Google Sheet.');
-  }
-  return {
-    ok: true,
-    addedCount: data.addedCount ?? params.records.length,
-    message: data.message || `Đã tạo & ghi ${params.records.length} Key lên Google Sheet.`,
-  };
-}
-
-export async function updateKeyStatusInGoogleSheet(params: {
-  scriptUrl: string;
-  adminSecret: string;
-  key: string;
-  status: 'ACTIVE' | 'REVOKED';
-}): Promise<void> {
-  if (!isAppsScriptUrl(params.scriptUrl)) {
-    throw new Error('Cần URL Google Apps Script (/exec) để khóa/mở khóa Key từ xa.');
-  }
-  const data = await postAppsScriptJson<{ ok?: boolean; error?: string }>(params.scriptUrl, {
-    action: 'updateKeyStatus',
-    adminSecret: params.adminSecret,
-    key: params.key,
-    status: params.status,
-  });
-  if (!data.ok) {
-    throw new Error(data.error || 'Không cập nhật được trạng thái Key.');
-  }
 }
 
 export function compareSemver(a: string, b: string): number {
@@ -621,237 +708,73 @@ export function compareSemver(a: string, b: string): number {
 }
 
 export async function checkForAppUpdate(
-  cfg: GoogleSheetLicenseConfig
+  cfg?: GoogleSheetLicenseConfig
 ): Promise<AppUpdateCheckResult> {
   const checkedAt = new Date().toLocaleTimeString('vi-VN');
   const currentVersion = APP_INFO.version;
-  const targetUrl = cfg.updateUrl.trim() || (isAppsScriptUrl(cfg.sheetUrl) ? cfg.sheetUrl.trim() : '');
+  const effectiveCfg = cfg ?? loadLicenseConfig();
+  const targetUrl =
+    effectiveCfg.updateUrl.trim() ||
+    (isAppsScriptUrl(effectiveCfg.sheetUrl) ? effectiveCfg.sheetUrl.trim() : '');
 
-  if (!targetUrl) {
+  if (targetUrl) {
+    const reqUrl = isAppsScriptUrl(targetUrl)
+      ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}action=version&current=${encodeURIComponent(
+          currentVersion
+        )}`
+      : targetUrl;
+
+    const res = await fetch(reqUrl, { cache: 'no-store', redirect: 'follow' });
+    if (!res.ok) {
+      throw new Error(`Không kiểm tra được bản cập nhật (HTTP ${res.status})`);
+    }
+    const data = (await res.json()) as {
+      latestVersion?: string;
+      version?: string;
+      downloadUrl?: string;
+      releaseNotes?: string;
+    };
+    const latestVersion = (data.latestVersion || data.version || currentVersion).replace(/^v/i, '');
+    const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
+
     return {
       currentVersion,
-      latestVersion: currentVersion,
-      hasUpdate: false,
+      latestVersion,
+      hasUpdate,
+      downloadUrl: data.downloadUrl,
+      releaseNotes: data.releaseNotes,
       checkedAt,
-      message: `Bạn đang dùng phiên bản v${currentVersion} (${APP_INFO.releaseDate}). Hãy dán URL kiểm tra cập nhật hoặc Google Apps Script ở mục Quản lý Key để kiểm tra trực tuyến.`,
+      message: hasUpdate
+        ? `Đã có phiên bản mới v${latestVersion}! (Đang dùng v${currentVersion})`
+        : `Bạn đang dùng phiên bản mới nhất (v${currentVersion}).`,
     };
   }
 
-  const reqUrl = isAppsScriptUrl(targetUrl)
-    ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}action=version&current=${encodeURIComponent(
-        currentVersion
-      )}`
-    : targetUrl;
-
-  const res = await fetch(reqUrl, { cache: 'no-store', redirect: 'follow' });
-  if (!res.ok) {
-    throw new Error(`Không kiểm tra được bản cập nhật (HTTP ${res.status})`);
+  // Fallback directly to the official GitHub Releases API for this app
+  const ghUrl = `https://api.github.com/repos/${APP_INFO.githubRepo}/releases/latest`;
+  const ghRes = await fetch(ghUrl, { cache: 'no-store', redirect: 'follow' });
+  if (!ghRes.ok) {
+    throw new Error(`Không kết nối được máy chủ cập nhật (HTTP ${ghRes.status}).`);
   }
-  const data = (await res.json()) as {
-    latestVersion?: string;
-    version?: string;
-    downloadUrl?: string;
-    releaseNotes?: string;
+  const ghData = (await ghRes.json()) as {
+    tag_name?: string;
+    html_url?: string;
+    body?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
   };
-  const latestVersion = (data.latestVersion || data.version || currentVersion).replace(/^v/i, '');
+  const latestVersion = (ghData.tag_name || currentVersion).replace(/^v/i, '');
   const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
+  const setupAsset = ghData.assets?.find((a) => /Setup.*\.exe$/i.test(a.name || ''))?.browser_download_url;
 
   return {
     currentVersion,
     latestVersion,
     hasUpdate,
-    downloadUrl: data.downloadUrl,
-    releaseNotes: data.releaseNotes,
+    downloadUrl: setupAsset || ghData.html_url || `https://github.com/${APP_INFO.githubRepo}/releases`,
+    releaseNotes: ghData.body?.slice(0, 220),
     checkedAt,
     message: hasUpdate
       ? `Đã có phiên bản mới v${latestVersion}! (Đang dùng v${currentVersion})`
       : `Bạn đang dùng phiên bản mới nhất (v${currentVersion}).`,
   };
 }
-
-export const GOOGLE_APPS_SCRIPT_TEMPLATE = `/**
- * Google Apps Script — Quản lý Bản quyền & Cập nhật cho BHT pdf to word
- * Cách cài đặt (1 phút):
- * 1. Tạo 1 Google Sheet mới -> menu Tiện ích mở rộng -> Apps Script.
- * 2. Dán toàn bộ mã này thay thế nội dung cũ và nhấn Lưu (Ctrl+S).
- * 3. Tải lại Google Sheet để thấy menu "🔑 BHT License Manager" -> bấm "Khởi tạo Sheet chuẩn".
- * 4. Trong Apps Script: Triển khai (Deploy) -> Tệp triển khai mới -> Ứng dụng web:
- *    - Thực thi với tư cách: Tôi (Me)
- *    - Ai có quyền truy cập: Bất kỳ ai (Anyone)
- * 5. Copy URL Web App (/exec) dán vào phần mềm BHT pdf to word -> Mời ly cafe -> Quản lý Key Google Sheet.
- */
-
-const SHEET_KEYS = 'Keys';
-const SHEET_CONFIG = 'Config';
-const ADMIN_SECRET = ''; // Tùy chọn đặt mật khẩu quản trị riêng (hoặc để trống nếu chỉ dùng trong Sheet)
-
-function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('🔑 BHT License Manager')
-    .addItem('1. Khởi tạo Sheet Keys & Config chuẩn', 'initLicenseSheets')
-    .addItem('2. Tạo 10 Key PRO (Vĩnh viễn)', 'menuCreate10ProKeys')
-    .addItem('3. Tạo 5 Key PRO (1 năm / 2 máy)', 'menuCreate5YearlyKeys')
-    .addToUi();
-}
-
-function initLicenseSheets() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let keySheet = ss.getSheetByName(SHEET_KEYS);
-  if (!keySheet) {
-    keySheet = ss.insertSheet(SHEET_KEYS);
-    keySheet.appendRow(['Key', 'TrangThai', 'GoiBanQuyen', 'NgayHetHan', 'SoMayToiDa', 'MayDaKichHoat', 'GhiChu', 'NgayKichHoat']);
-    keySheet.setFrozenRows(1);
-  }
-  let cfgSheet = ss.getSheetByName(SHEET_CONFIG);
-  if (!cfgSheet) {
-    cfgSheet = ss.insertSheet(SHEET_CONFIG);
-    cfgSheet.appendRow(['ThongSo', 'GiaTri']);
-    cfgSheet.appendRow(['latestVersion', '3.0.0']);
-    cfgSheet.appendRow(['downloadUrl', '']);
-    cfgSheet.appendRow(['releaseNotes', 'BHT pdf to word v3.0.0 - Ổn định & Giữ bố cục Word']);
-  }
-  SpreadsheetApp.getUi().alert('Đã khởi tạo xong 2 sheet Keys và Config!');
-}
-
-function randomKeyCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const seg = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  return 'BHT-' + seg() + '-' + seg() + '-' + seg();
-}
-
-function menuCreate10ProKeys() {
-  createBatchKeysInSheet(10, 'PRO', 'Vĩnh viễn', 2, 'Tạo từ Google Sheet');
-}
-
-function menuCreate5YearlyKeys() {
-  const d = new Date();
-  d.setFullYear(d.getFullYear() + 1);
-  const exp = Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  createBatchKeysInSheet(5, 'PRO-1Y', exp, 2, 'Hạn 1 năm');
-}
-
-function createBatchKeysInSheet(count, tier, expiresAt, maxDevices, note) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(SHEET_KEYS);
-  if (!sh) return initLicenseSheets();
-  const rows = [];
-  for (let i = 0; i < count; i++) {
-    rows.push([randomKeyCode(), 'ACTIVE', tier, expiresAt, maxDevices, '', note, '']);
-  }
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 8).setValues(rows);
-}
-
-function jsonOut(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function readConfigMap() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(SHEET_CONFIG);
-  const map = { latestVersion: '3.0.0', downloadUrl: '', releaseNotes: '' };
-  if (!sh) return map;
-  const values = sh.getDataRange().getValues();
-  for (let i = 1; i < values.length; i++) {
-    if (values[i][0]) map[String(values[i][0]).trim()] = String(values[i][1] || '').trim();
-  }
-  return map;
-}
-
-function checkAdmin(secret) {
-  return !ADMIN_SECRET || secret === ADMIN_SECRET;
-}
-
-function doGet(e) {
-  const action = (e && e.parameter && e.parameter.action) || 'version';
-  if (action === 'version') {
-    return jsonOut({ ok: true, ...readConfigMap() });
-  }
-  if (action === 'listKeys') {
-    if (!checkAdmin((e && e.parameter && e.parameter.adminSecret) || '')) {
-      return jsonOut({ ok: false, error: 'Sai Admin Secret' });
-    }
-    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_KEYS);
-    if (!sh) return jsonOut({ ok: true, keys: [] });
-    const rows = sh.getDataRange().getValues();
-    const keys = rows.slice(1).filter(r => r[0]).map(r => ({
-      key: String(r[0]).trim(),
-      status: String(r[1] || 'ACTIVE').trim(),
-      tier: String(r[2] || 'PRO').trim(),
-      expiresAt: String(r[3] || 'Vĩnh viễn').trim(),
-      maxDevices: Number(r[4]) || 1,
-      usedDevices: String(r[5] || '').split(';').filter(Boolean),
-      note: String(r[6] || ''),
-      activatedAt: String(r[7] || ''),
-    }));
-    return jsonOut({ ok: true, keys });
-  }
-  return jsonOut({ ok: true, service: 'BHT pdf to word License API' });
-}
-
-function doPost(e) {
-  const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-  const action = payload.action || '';
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(SHEET_KEYS);
-  if (!sh) return jsonOut({ ok: false, status: 'invalid', message: 'Chưa khởi tạo sheet Keys' });
-
-  if (action === 'createKeys') {
-    if (!checkAdmin(payload.adminSecret || '')) {
-      return jsonOut({ ok: false, error: 'Sai Admin Secret' });
-    }
-    const recs = payload.records || [];
-    const rows = recs.map(r => [r.key, r.status || 'ACTIVE', r.tier || 'PRO', r.expiresAt || 'Vĩnh viễn', Number(r.maxDevices) || 1, '', r.note || '', '']);
-    if (rows.length > 0) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 8).setValues(rows);
-    return jsonOut({ ok: true, addedCount: rows.length });
-  }
-
-  if (action === 'updateKeyStatus') {
-    if (!checkAdmin(payload.adminSecret || '')) {
-      return jsonOut({ ok: false, error: 'Sai Admin Secret' });
-    }
-    const target = String(payload.key || '').trim().toUpperCase();
-    const rows = sh.getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).trim().toUpperCase() === target) {
-        sh.getRange(i + 1, 2).setValue(payload.status || 'REVOKED');
-        return jsonOut({ ok: true });
-      }
-    }
-    return jsonOut({ ok: false, error: 'Không tìm thấy Key' });
-  }
-
-  if (action === 'activate') {
-    const key = String(payload.key || '').trim().toUpperCase();
-    const deviceId = String(payload.deviceId || '').trim();
-    const rows = sh.getDataRange().getValues();
-    const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
-    for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).trim().toUpperCase() !== key) continue;
-      const status = String(rows[i][1] || 'ACTIVE').trim().toUpperCase();
-      const tier = String(rows[i][2] || 'PRO').trim();
-      const expiresAt = String(rows[i][3] || 'Vĩnh viễn').trim();
-      const maxDev = Math.max(1, Number(rows[i][4]) || 1);
-      const used = String(rows[i][5] || '').split(';').map(s => s.trim()).filter(Boolean);
-      const note = String(rows[i][6] || '');
-
-      if (status === 'REVOKED' || status === 'KHOA') {
-        return jsonOut({ ok: false, status: 'revoked', tier, expiresAt, message: 'Mã bản quyền đã bị khóa.' });
-      }
-      if (/^\\d{4}-\\d{2}-\\d{2}$/.test(expiresAt) && new Date(expiresAt + 'T23:59:59') < new Date()) {
-        return jsonOut({ ok: false, status: 'expired', tier, expiresAt, message: 'Mã bản quyền đã hết hạn: ' + expiresAt });
-      }
-      if (deviceId && !used.includes(deviceId)) {
-        if (used.length >= maxDev) {
-          return jsonOut({ ok: false, status: 'invalid', tier, maxDevices: maxDev, message: 'Key đã vượt quá ' + maxDev + ' máy kích hoạt.' });
-        }
-        used.push(deviceId);
-        sh.getRange(i + 1, 6).setValue(used.join(';'));
-        if (!rows[i][7]) sh.getRange(i + 1, 8).setValue(nowStr);
-      }
-      return jsonOut({ ok: true, status: 'active', tier, expiresAt, maxDevices: maxDev, ownerName: note, message: 'Kích hoạt bản quyền thành công!' });
-    }
-    return jsonOut({ ok: false, status: 'invalid', message: 'Không tìm thấy mã Key này trên hệ thống.' });
-  }
-
-  return jsonOut({ ok: false, message: 'Action không hợp lệ' });
-}`;

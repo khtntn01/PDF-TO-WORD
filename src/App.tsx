@@ -21,11 +21,11 @@ import {
   LightboxModal,
   SlideModal,
   UserManualModal,
-  type CoffeeModalTab,
 } from './components/Modals';
 import { PageSidebar } from './components/PageSidebar';
 import { RibbonBar } from './components/RibbonBar';
 import { WordInspectorPanel } from './components/WordInspectorPanel';
+import { APP_INFO } from './config/appInfo';
 import { generateSingleDocxBlob } from './engines/docxExporter';
 import {
   fixFormulaWithGemini,
@@ -38,6 +38,12 @@ import {
   readImageFileToPageData,
   removeShadowsAndWhiten,
 } from './engines/imageTools';
+import {
+  computeTrialStatus,
+  loadLocalTrialAnchor,
+  loadSavedLicense,
+  syncTrialAndLicenseWithHost,
+} from './engines/licenseEngine';
 import { recognizePageOffline } from './engines/ocrEngine';
 import { detectPdfPageFigures, loadPdfDocumentPages } from './engines/pdfEngine';
 import {
@@ -57,6 +63,7 @@ import {
 import type {
   ApiKeyEntry,
   FormulaFormat,
+  LicenseActivation,
   PageCropBox,
   PageItem,
   PdfAnnotation,
@@ -65,6 +72,7 @@ import type {
   RecognitionOptions,
   RibbonTab,
   SavedProjectMeta,
+  TrialStatus,
   WordExportOptions,
 } from './types';
 import {
@@ -169,9 +177,20 @@ export function App() {
   const [manualOpen, setManualOpen] = useState(false);
   const [keyGuideOpen, setKeyGuideOpen] = useState(false);
   const [coffeeModalOpen, setCoffeeModalOpen] = useState(false);
-  const [coffeeModalTab, setCoffeeModalTab] = useState<CoffeeModalTab>('overview');
   const [coffeeAutoCheckUpdate, setCoffeeAutoCheckUpdate] = useState(false);
   const [lightboxPageId, setLightboxPageId] = useState<string | null>(null);
+
+  // 30-day Trial & Google Sheet License State
+  const [license, setLicense] = useState<LicenseActivation | null>(() => loadSavedLicense());
+  const [trialStatus, setTrialStatus] = useState<TrialStatus>(() => {
+    const anchor = loadLocalTrialAnchor();
+    return computeTrialStatus({
+      deviceId: anchor.deviceId,
+      firstRunAt: anchor.firstRunAt,
+      lastSeenAt: anchor.lastSeenAt,
+      tampered: anchor.tampered,
+    });
+  });
 
   const openFileInputRef = useRef<HTMLInputElement>(null);
   const mergeFileInputRef = useRef<HTMLInputElement>(null);
@@ -181,6 +200,19 @@ export function App() {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3800);
   }, []);
+
+  const isLicensed = license?.status === 'active';
+  const isTrialBlocked = !isLicensed && trialStatus.isExpired;
+
+  const requireActiveTrialOrLicense = useCallback(() => {
+    if (isLicensed || !trialStatus.isExpired) return true;
+    showToast(
+      `Đã hết ${APP_INFO.trialDays} ngày dùng thử. Vui lòng nhập Key bản quyền từ tác giả ${APP_INFO.author} để tiếp tục.`
+    );
+    setCoffeeAutoCheckUpdate(false);
+    setCoffeeModalOpen(true);
+    return false;
+  }, [isLicensed, trialStatus.isExpired, showToast]);
 
   const handleGoHome = useCallback(() => {
     abortRef.current?.abort();
@@ -203,22 +235,19 @@ export function App() {
 
   useEffect(() => {
     listRecentProjects().then(setRecentProjects);
+    syncTrialAndLicenseWithHost().then(({ trial, license: hostLic }) => {
+      setTrialStatus(trial);
+      if (hostLic) setLicense(hostLic);
+    });
   }, []);
 
   useEffect(() => {
     const onOpenManual = () => setManualOpen(true);
     const onOpenCoffee = () => {
-      setCoffeeModalTab('overview');
-      setCoffeeAutoCheckUpdate(false);
-      setCoffeeModalOpen(true);
-    };
-    const onOpenCoffeeLicense = () => {
-      setCoffeeModalTab('google_sheet');
       setCoffeeAutoCheckUpdate(false);
       setCoffeeModalOpen(true);
     };
     const onOpenCoffeeUpdate = () => {
-      setCoffeeModalTab('overview');
       setCoffeeAutoCheckUpdate(true);
       setCoffeeModalOpen(true);
     };
@@ -228,7 +257,6 @@ export function App() {
     const onOpenKeyGuide = () => setKeyGuideOpen(true);
     window.addEventListener('bht-open-manual', onOpenManual);
     window.addEventListener('bht-open-coffee', onOpenCoffee);
-    window.addEventListener('bht-open-coffee-license', onOpenCoffeeLicense);
     window.addEventListener('bht-open-coffee-update', onOpenCoffeeUpdate);
     window.addEventListener('bht-go-home', onGoHomeEv);
     window.addEventListener('bht-open-api-tab', onOpenApiTab);
@@ -237,7 +265,6 @@ export function App() {
     return () => {
       window.removeEventListener('bht-open-manual', onOpenManual);
       window.removeEventListener('bht-open-coffee', onOpenCoffee);
-      window.removeEventListener('bht-open-coffee-license', onOpenCoffeeLicense);
       window.removeEventListener('bht-open-coffee-update', onOpenCoffeeUpdate);
       window.removeEventListener('bht-go-home', onGoHomeEv);
       window.removeEventListener('bht-open-api-tab', onOpenApiTab);
@@ -386,6 +413,7 @@ export function App() {
     overrideProvider?: ProviderMode,
     overrideModel?: string
   ) => {
+    if (!requireActiveTrialOrLicense()) return;
     if (targetPages.length === 0) return;
     const activeProvider = overrideProvider || provider;
     const activeModel = overrideModel || resolveGeminiApiModel(geminiPreset, customModel);
@@ -667,6 +695,7 @@ export function App() {
   };
 
   const handleExportPdfPages = async (targetPages: PageItem[], filename: string) => {
+    if (!requireActiveTrialOrLicense()) return;
     if (targetPages.length === 0) return;
     showToast('Đang xuất tệp PDF...');
     const bytes = await exportPagesToPdfBytes(targetPages, sourceDocsMapRef.current);
@@ -676,6 +705,7 @@ export function App() {
   };
 
   const handleSplitPdfZip = async () => {
+    if (!requireActiveTrialOrLicense()) return;
     if (pages.length === 0) return;
     const raw = window.prompt('Nhập số trang cho mỗi tệp PDF sau khi tách (mặc định 1 trang/tệp):', '1');
     if (raw === null) return;
@@ -760,6 +790,7 @@ export function App() {
   }, [auditSummary]);
 
   const handleFixFormulaWithAi = async (questionId: string) => {
+    if (!requireActiveTrialOrLicense()) return;
     const q = auditSummary.questions.find((item) => item.id === questionId);
     if (!q) return;
     try {
@@ -783,6 +814,7 @@ export function App() {
   };
 
   const handleExportWord = async () => {
+    if (!requireActiveTrialOrLicense()) return;
     setIsExporting(true);
     try {
       if (formulaFormat === 'both') {
@@ -932,25 +964,49 @@ export function App() {
         onAutoDetectFigures={handleAutoDetectFigures}
         onRemoveShadows={handleRemoveShadows}
         onOpenSlideModal={() => {
+          if (!requireActiveTrialOrLicense()) return;
           setSlideScript(buildInitialSlideScript(pages));
           setSlideModalOpen(true);
         }}
         onExportWord={handleExportWord}
-        onExportMarkdownZip={async () =>
-          triggerBlobDownload(await exportMarkdownZipBlob(pages), 'BHT_Markdown_Hinh.zip')
-        }
-        onExportLatexZip={async () =>
-          triggerBlobDownload(await exportLatexZipBlob(pages), 'BHT_XeLaTeX_Hinh.zip')
-        }
+        onExportMarkdownZip={async () => {
+          if (!requireActiveTrialOrLicense()) return;
+          triggerBlobDownload(await exportMarkdownZipBlob(pages), 'BHT_Markdown_Hinh.zip');
+        }}
+        onExportLatexZip={async () => {
+          if (!requireActiveTrialOrLicense()) return;
+          triggerBlobDownload(await exportLatexZipBlob(pages), 'BHT_XeLaTeX_Hinh.zip');
+        }}
         onOpenManual={() => setManualOpen(true)}
         onOpenKeyGuide={() => setKeyGuideOpen(true)}
         onOpenCoffee={() => {
-          setCoffeeModalTab('overview');
           setCoffeeAutoCheckUpdate(false);
           setCoffeeModalOpen(true);
         }}
         onScrollToQa={() => qaSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+        license={license}
+        trialStatus={trialStatus}
       />
+
+      {isTrialBlocked && (
+        <div className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-900">
+          <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>🔒 Đã hết thời hạn dùng thử {trialStatus.totalDays} ngày.</strong> Vui lòng liên hệ tác giả <strong>{APP_INFO.author}</strong> để nhận Key bản quyền mở khóa tiếp tục chuyển đổi và xuất tệp.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCoffeeAutoCheckUpdate(false);
+                setCoffeeModalOpen(true);
+              }}
+              className="rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700 cursor-pointer"
+            >
+              🔑 Nhập Key bản quyền ngay
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Hidden File Inputs */}
       <input
@@ -1492,18 +1548,22 @@ export function App() {
             onExportWord={handleExportWord}
             onExportEditedPdf={() => handleExportPdfPages(pages, 'BHT_PDF_Da_Chinh_Sua.pdf')}
             onOpenSlideModal={() => {
+              if (!requireActiveTrialOrLicense()) return;
               setSlideScript(buildInitialSlideScript(pages));
               setSlideModalOpen(true);
             }}
-            onExportMarkdownZip={async () =>
-              triggerBlobDownload(await exportMarkdownZipBlob(pages), 'BHT_Markdown_Hinh.zip')
-            }
-            onExportLatexZip={async () =>
-              triggerBlobDownload(await exportLatexZipBlob(pages), 'BHT_XeLaTeX_Hinh.zip')
-            }
-            onExportFiguresZip={async () =>
-              triggerBlobDownload(await exportFiguresOnlyZipBlob(pages), 'BHT_Hinh_Cat.zip')
-            }
+            onExportMarkdownZip={async () => {
+              if (!requireActiveTrialOrLicense()) return;
+              triggerBlobDownload(await exportMarkdownZipBlob(pages), 'BHT_Markdown_Hinh.zip');
+            }}
+            onExportLatexZip={async () => {
+              if (!requireActiveTrialOrLicense()) return;
+              triggerBlobDownload(await exportLatexZipBlob(pages), 'BHT_XeLaTeX_Hinh.zip');
+            }}
+            onExportFiguresZip={async () => {
+              if (!requireActiveTrialOrLicense()) return;
+              triggerBlobDownload(await exportFiguresOnlyZipBlob(pages), 'BHT_Hinh_Cat.zip');
+            }}
             onCopyAllText={async () => {
               const txt = donePages.map((p) => p.extractedText).join('\n\n');
               await navigator.clipboard.writeText(txt);
@@ -1549,7 +1609,6 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                setCoffeeModalTab('overview');
                 setCoffeeAutoCheckUpdate(false);
                 setCoffeeModalOpen(true);
               }}
@@ -1581,8 +1640,10 @@ export function App() {
       <KeyGuideModal open={keyGuideOpen} onClose={() => setKeyGuideOpen(false)} />
       <CoffeeModal
         open={coffeeModalOpen}
-        initialTab={coffeeModalTab}
         autoCheckUpdate={coffeeAutoCheckUpdate}
+        license={license}
+        trialStatus={trialStatus}
+        onLicenseChange={setLicense}
         onClose={() => {
           setCoffeeModalOpen(false);
           setCoffeeAutoCheckUpdate(false);

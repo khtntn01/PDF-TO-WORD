@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "description": "BHT pdf to word — Chuyển đề PDF & Ảnh chụp sang Word (.docx) giữ nguyên công thức và hình vẽ",
   "main": "main.cjs",
-  "author": "Bui Hoang Thuan",
+  "author": "Bui Hoang Thuan (Bùi Hoàng Thuấn)",
   "license": "MIT",
   "scripts": {
     "start": "electron .",

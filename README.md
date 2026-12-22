@@ -8,7 +8,9 @@ Phần mềm chuyển đổi **PDF & Ảnh chụp đề thi, bài giảng Toán 
   - **Chỉnh sửa PDF (Foxit):** Thêm chữ tiếng Việt, Highlight, Gạch chân, Gạch ngang, Bút vẽ, Hình khối, Mũi tên, Xóa trắng (Whiteout), Ghi chú, Chèn ảnh/Chữ ký, Đóng dấu Watermark, Hoàn tác, Lưu PDF mới.
   - **Chọn · Cắt · Nối trang:** Chọn nhanh theo khoảng trang, nối nhiều PDF, chèn trang trắng, nhân bản, xoay 90°, cắt khung trang (Crop Page), đảo thứ tự trang, tách/trích xuất PDF.
   - **🔑 Cấu hình API Key:** Chuyển nhanh chế độ `Đọc trên máy (0 Key)` / `Văn bản` / `AI Gemini` (hỗ trợ tối đa 8 Key xoay vòng song song, tự động dò model khả dụng khi `gemini-3.5-flash-lite` hoặc model tùy chọn gặp lỗi).
-- **Menu Mời ly cafe:** Thông tin phiên bản `v3.0.0`, nút **Kiểm tra cập nhật**, kích hoạt **Key bản quyền**, và công cụ **tạo mã Key + quản lý Key qua Google Sheet** (`Google Apps Script` / CSV).
+- **Menu Mời ly cafe:** Thông tin phiên bản `v3.0.0`, tác giả **Bùi Hoàng Thuấn**, nút **Kiểm tra cập nhật**, đếm ngược **dùng thử 30 ngày** (gắn định danh phần cứng Windows Registry + ổ đĩa để không reset khi gỡ cài lại) và khung nhập **Key kích hoạt bản quyền** kết nối Google Sheet (`QUẢN LÝ BẢN QUYỀN BHT PDF TO WORD`).
+
+Xem hướng dẫn thiết lập Google Sheet bản quyền cho tác giả tại [docs/HUONG_DAN_GOOGLE_SHEET_BAN_QUYEN.md](docs/HUONG_DAN_GOOGLE_SHEET_BAN_QUYEN.md).
 
 ## Phát triển & kiểm thử
 ```bash

@@ -202,6 +202,18 @@ export interface GoogleSheetLicenseConfig {
   adminSecret: string;
 }
 
+export interface TrialStatus {
+  deviceId: string;
+  firstRunAt: number;
+  lastSeenAt: number;
+  daysUsed: number;
+  daysRemaining: number;
+  totalDays: number;
+  isExpired: boolean;
+  tampered: boolean;
+  persistedInDesktop: boolean;
+}
+
 export interface AppUpdateCheckResult {
   currentVersion: string;
   latestVersion: string;

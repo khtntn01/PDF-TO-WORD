@@ -2,11 +2,13 @@ export const APP_INFO = {
   name: 'BHT pdf to word',
   version: '3.0.0',
   releaseDate: '22/12/2026',
-  author: 'Bùi Hoàng Thuận',
+  author: 'Bùi Hoàng Thuấn',
   bankAccount: '8856390841',
   bankName: 'BIDV - PGD Sông Công',
   accountOwner: 'BUI HOANG THUAN',
-  // Tác giả có thể dán link Google Apps Script Web App (/exec) hoặc Google Sheet CSV cố định tại đây trước khi build EXE:
-  defaultLicenseSheetUrl: '',
-  defaultUpdateManifestUrl: '',
+  trialDays: 30,
+  githubRepo: 'khtntn01/PDF-TO-WORD',
+  // Tác giả dán link Google Apps Script Web App (/exec) hoặc Google Sheet CSV của file "QUẢN LÝ BẢN QUYỀN BHT PDF TO WORD" vào đây trước khi build EXE:
+  defaultLicenseSheetUrl: (import.meta.env.VITE_LICENSE_SHEET_URL as string | undefined) || '',
+  defaultUpdateManifestUrl: (import.meta.env.VITE_UPDATE_MANIFEST_URL as string | undefined) || '',
 } as const;

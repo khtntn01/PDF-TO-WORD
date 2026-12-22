@@ -45,10 +45,12 @@ import { GEMINI_MODEL_LABELS, validateGeminiKey } from '../engines/geminiEngine'
 import type {
   ApiKeyEntry,
   FormulaFormat,
+  LicenseActivation,
   PdfEditorTool,
   ProviderMode,
   RecognitionOptions,
   RibbonTab,
+  TrialStatus,
   WordExportOptions,
 } from '../types';
 
@@ -125,6 +127,8 @@ interface RibbonBarProps {
   onScrollToQa: () => void;
   imageScalePercent: number;
   onChangeImageScalePercent: (pct: number) => void;
+  license: LicenseActivation | null;
+  trialStatus: TrialStatus;
 }
 
 export const RibbonBar: React.FC<RibbonBarProps> = ({
@@ -197,6 +201,8 @@ export const RibbonBar: React.FC<RibbonBarProps> = ({
   onScrollToQa,
   imageScalePercent,
   onChangeImageScalePercent,
+  license,
+  trialStatus,
 }) => {
   const stampInputRef = useRef<HTMLInputElement>(null);
   const [showKeyText, setShowKeyText] = useState(false);
@@ -303,10 +309,31 @@ export const RibbonBar: React.FC<RibbonBarProps> = ({
           <button
             type="button"
             onClick={onOpenCoffee}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+              license?.status === 'active'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : trialStatus.isExpired
+                ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+            }`}
           >
             <Coffee className="h-3.5 w-3.5" />
-            Mời ly cafe
+            <span>Mời ly cafe</span>
+            <span
+              className={`ml-0.5 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                license?.status === 'active'
+                  ? 'bg-emerald-600 text-white'
+                  : trialStatus.isExpired
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-amber-200 text-amber-900'
+              }`}
+            >
+              {license?.status === 'active'
+                ? 'PRO'
+                : trialStatus.isExpired
+                ? 'Hết hạn'
+                : `${trialStatus.daysRemaining} ngày`}
+            </span>
           </button>
         </div>
       </div>

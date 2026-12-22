@@ -24,8 +24,8 @@ Chuyển đề thi PDF & Ảnh chụp sang Word (.docx) giữ công thức và h
   trang chủ ban đầu bất cứ lúc nào.
 - Menu Tệp: Về trang chủ, Tải lại ứng dụng, Thoát.
 - Menu Trợ giúp: Mở hướng dẫn chi tiết từng chức năng, từng menu (F1).
-- Menu Mời ly cafe: Xem giới thiệu phần mềm & mã VietQR (BUI HOANG THUAN -
-  BIDV 8856390841) để ủng hộ tác giả.
+- Menu Mời ly cafe: Xem phiên bản, kiểm tra cập nhật, trạng thái dùng thử 30 ngày,
+  nhập Key kích hoạt bản quyền và mã VietQR (BIDV 8856390841) ủng hộ tác giả Bùi Hoàng Thuấn.
 
 3. MINH BẠCH KẾT NỐI MẠNG & LƯU TRỮ DỮ LIỆU
 ------------------------------------------------------------------------

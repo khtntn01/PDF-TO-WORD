@@ -11,17 +11,14 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileSpreadsheet,
   KeyRound,
-  Lock,
   Maximize2,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Trash2,
-  Unlock,
   X,
   XCircle,
 } from 'lucide-react';
@@ -29,19 +26,9 @@ import { APP_INFO } from '../config/appInfo';
 import { validateGeminiKey } from '../engines/geminiEngine';
 import {
   activateLicenseWithGoogleSheet,
-  buildKeysCsvContent,
   checkForAppUpdate,
   clearSavedLicense,
-  createKeysInGoogleSheet,
-  fetchKeysFromGoogleSheet,
-  generateLicenseBatch,
-  getOrCreateDeviceId,
-  GOOGLE_APPS_SCRIPT_TEMPLATE,
-  isAppsScriptUrl,
   loadLicenseConfig,
-  loadSavedLicense,
-  saveLicenseConfig,
-  updateKeyStatusInGoogleSheet,
 } from '../engines/licenseEngine';
 import {
   exportSlidesToPptxBlob,
@@ -51,11 +38,10 @@ import {
 import type {
   ApiKeyEntry,
   AppUpdateCheckResult,
-  GoogleSheetKeyRecord,
-  GoogleSheetLicenseConfig,
   LicenseActivation,
   PageItem,
   SlideTheme,
+  TrialStatus,
 } from '../types';
 import { triggerBlobDownload } from '../utils/storage';
 
@@ -518,7 +504,7 @@ export const UserManualModal: React.FC<{ open: boolean; onClose: () => void }> =
             <ul className="mt-1 list-disc space-y-1 pl-4">
               <li><strong>Tệp:</strong> gồm <em>Về trang chủ</em> (đưa màn hình về trạng thái ban đầu), <em>Tải lại ứng dụng</em> (<code>Ctrl+R</code>), <em>Thoát</em> (<code>Alt+F4</code>).</li>
               <li><strong>Trợ giúp:</strong> mở cửa sổ <em>Hướng dẫn chi tiết từng chức năng, từng menu</em> và thông tin phiên bản <strong>BHT pdf to word</strong>.</li>
-              <li><strong>Mời ly cafe:</strong> hiển thị thông tin phiên bản, nút kiểm tra cập nhật, khung nhập Key kích hoạt bản quyền, công cụ tạo &amp; quản lý Key qua Google Sheet cùng mã BIDV VietQR ủng hộ tác giả Bùi Hoàng Thuận.</li>
+              <li><strong>Mời ly cafe:</strong> hiển thị thông tin phiên bản, nút kiểm tra cập nhật, trạng thái dùng thử 30 ngày / khung nhập Key kích hoạt bản quyền và mã BIDV VietQR ủng hộ tác giả {APP_INFO.author}.</li>
             </ul>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white p-2.5">
@@ -685,54 +671,39 @@ export const KeyGuideModal: React.FC<{ open: boolean; onClose: () => void }> = (
   );
 };
 
-/* ==================== 5. COFFEE / VERSION / UPDATE / GOOGLE SHEET LICENSE MODAL ==================== */
-export type CoffeeModalTab = 'overview' | 'google_sheet';
-
+/* ==================== 5. COFFEE / VERSION / UPDATE / TRIAL & LICENSE MODAL ==================== */
 export const CoffeeModal: React.FC<{
   open: boolean;
-  initialTab?: CoffeeModalTab;
   autoCheckUpdate?: boolean;
+  license: LicenseActivation | null;
+  trialStatus: TrialStatus;
+  onLicenseChange: (next: LicenseActivation | null) => void;
   onClose: () => void;
-}> = ({ open, initialTab = 'overview', autoCheckUpdate = false, onClose }) => {
-  const [modalTab, setModalTab] = useState<CoffeeModalTab>(initialTab);
+}> = ({ open, autoCheckUpdate = false, license, trialStatus, onLicenseChange, onClose }) => {
   const [copiedStk, setCopiedStk] = useState(false);
+  const [copiedDeviceId, setCopiedDeviceId] = useState(false);
 
   // Version & Update state
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<AppUpdateCheckResult | null>(null);
   const [updateError, setUpdateError] = useState('');
 
-  // License & Google Sheet Config state
-  const [deviceId] = useState<string>(() => getOrCreateDeviceId());
-  const [license, setLicense] = useState<LicenseActivation | null>(() => loadSavedLicense());
-  const [licenseKeyInput, setLicenseKeyInput] = useState<string>(() => loadSavedLicense()?.key || '');
+  // License Activation state
+  const [licenseKeyInput, setLicenseKeyInput] = useState<string>(() => license?.key || '');
   const [activating, setActivating] = useState(false);
   const [licenseFeedback, setLicenseFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const [cfg, setCfg] = useState<GoogleSheetLicenseConfig>(() => loadLicenseConfig());
-  const [showAdminPass, setShowAdminPass] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
-
-  // Google Sheet Key Generator & Manager state
-  const [genCount, setGenCount] = useState(5);
-  const [genTier, setGenTier] = useState('PRO');
-  const [genExpires, setGenExpires] = useState('Vĩnh viễn');
-  const [genMaxDevices, setGenMaxDevices] = useState(2);
-  const [genNote, setGenNote] = useState('');
-  const [sheetKeys, setSheetKeys] = useState<GoogleSheetKeyRecord[]>([]);
-  const [sheetLoading, setSheetLoading] = useState(false);
-  const [sheetMsg, setSheetMsg] = useState<string>('');
-  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
-
   useEffect(() => {
-    if (!open) return;
-    setModalTab(initialTab);
-  }, [open, initialTab]);
+    if (open && license?.key) {
+      setLicenseKeyInput(license.key);
+    }
+  }, [open, license]);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     setUpdateError('');
     try {
+      const cfg = loadLicenseConfig();
       const res = await checkForAppUpdate(cfg);
       setUpdateResult(res);
     } catch (err) {
@@ -751,13 +722,7 @@ export const CoffeeModal: React.FC<{
 
   if (!open) return null;
 
-  const updateCfg = (patch: Partial<GoogleSheetLicenseConfig>) => {
-    setCfg((prev) => {
-      const next = { ...prev, ...patch };
-      saveLicenseConfig(next);
-      return next;
-    });
-  };
+  const isLicenseActive = license?.status === 'active';
 
   const handleActivateKey = async () => {
     setActivating(true);
@@ -765,11 +730,10 @@ export const CoffeeModal: React.FC<{
     try {
       const res = await activateLicenseWithGoogleSheet({
         key: licenseKeyInput,
-        sheetUrl: cfg.sheetUrl,
-        deviceId,
+        deviceId: trialStatus.deviceId,
       });
       if (res.status === 'active') {
-        setLicense(res);
+        onLicenseChange(res);
         setLicenseFeedback({ ok: true, msg: res.message || 'Kích hoạt bản quyền thành công!' });
       } else {
         setLicenseFeedback({ ok: false, msg: res.message || 'Key không hợp lệ hoặc đã hết hạn.' });
@@ -786,83 +750,13 @@ export const CoffeeModal: React.FC<{
 
   const handleDeactivate = () => {
     clearSavedLicense();
-    setLicense(null);
-    setLicenseFeedback({ ok: true, msg: 'Đã gỡ kích hoạt bản quyền khỏi máy này.' });
-  };
-
-  const handleGenerateKeys = async () => {
-    setSheetLoading(true);
-    setSheetMsg('');
-    const batch = generateLicenseBatch({
-      count: genCount,
-      prefix: 'BHT',
-      tier: genTier,
-      expiresAt: genExpires,
-      maxDevices: genMaxDevices,
-      note: genNote,
-    });
-
-    try {
-      if (isAppsScriptUrl(cfg.sheetUrl)) {
-        const res = await createKeysInGoogleSheet({
-          scriptUrl: cfg.sheetUrl,
-          adminSecret: cfg.adminSecret,
-          records: batch,
-        });
-        setSheetKeys((prev) => [...batch, ...prev]);
-        setSheetMsg(res.message);
-      } else {
-        setSheetKeys((prev) => [...batch, ...prev]);
-        setSheetMsg(
-          `Đã tạo ${batch.length} Key mới ở bảng bên dưới. Bấm "Xuất CSV" để nhập vào Google Sheet hoặc kết nối Apps Script (/exec) để ghi tự động.`
-        );
-      }
-    } catch (err) {
-      setSheetKeys((prev) => [...batch, ...prev]);
-      setSheetMsg(err instanceof Error ? err.message : 'Lỗi ghi lên Google Sheet');
-    } finally {
-      setSheetLoading(false);
-    }
-  };
-
-  const handleLoadFromSheet = async () => {
-    setSheetLoading(true);
-    setSheetMsg('');
-    try {
-      const list = await fetchKeysFromGoogleSheet(cfg.sheetUrl, cfg.adminSecret);
-      setSheetKeys(list);
-      setSheetMsg(`Đã tải ${list.length} Key từ Google Sheet.`);
-    } catch (err) {
-      setSheetMsg(err instanceof Error ? err.message : 'Không tải được dữ liệu Google Sheet');
-    } finally {
-      setSheetLoading(false);
-    }
-  };
-
-  const handleToggleKeyStatus = async (rec: GoogleSheetKeyRecord) => {
-    const nextStatus: 'ACTIVE' | 'REVOKED' = rec.status === 'REVOKED' ? 'ACTIVE' : 'REVOKED';
-    setSheetLoading(true);
-    try {
-      await updateKeyStatusInGoogleSheet({
-        scriptUrl: cfg.sheetUrl,
-        adminSecret: cfg.adminSecret,
-        key: rec.key,
-        status: nextStatus,
-      });
-      setSheetKeys((prev) =>
-        prev.map((item) => (item.key === rec.key ? { ...item, status: nextStatus } : item))
-      );
-      setSheetMsg(`Đã chuyển Key ${rec.key} sang trạng thái ${nextStatus}.`);
-    } catch (err) {
-      setSheetMsg(err instanceof Error ? err.message : 'Không cập nhật được trạng thái Key');
-    } finally {
-      setSheetLoading(false);
-    }
+    onLicenseChange(null);
+    setLicenseFeedback({ ok: true, msg: 'Đã gỡ Key bản quyền khỏi máy này.' });
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-      <div className="w-full max-w-4xl rounded-3xl bg-white p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-3xl rounded-3xl bg-white p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <Coffee className="h-5 w-5 text-amber-600" />
@@ -872,13 +766,17 @@ export const CoffeeModal: React.FC<{
             <span className="rounded-lg bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
               v{APP_INFO.version}
             </span>
-            {license?.status === 'active' ? (
+            {isLicenseActive ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                 <ShieldCheck className="h-3.5 w-3.5" /> Đã kích hoạt ({license.tier})
               </span>
+            ) : trialStatus.isExpired ? (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
+                <ShieldAlert className="h-3.5 w-3.5" /> Hết hạn dùng thử {trialStatus.totalDays} ngày
+              </span>
             ) : (
-              <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                Chưa nhập Key bản quyền
+              <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                ⏳ Dùng thử: còn {trialStatus.daysRemaining}/{trialStatus.totalDays} ngày
               </span>
             )}
           </div>
@@ -890,530 +788,217 @@ export const CoffeeModal: React.FC<{
           </button>
         </div>
 
-        {/* Navigation tabs inside Mời ly cafe */}
-        <div className="mt-3 flex flex-wrap gap-1.5 border-b border-slate-100 pb-2.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setModalTab('overview')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-bold cursor-pointer ${
-              modalTab === 'overview'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Coffee className="h-3.5 w-3.5" />
-            Mời cafe · Phiên bản · Kích hoạt Key
-          </button>
-          <button
-            type="button"
-            onClick={() => setModalTab('google_sheet')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-bold cursor-pointer ${
-              modalTab === 'google_sheet'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-            }`}
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Tạo mã Key &amp; Quản lý Google Sheet
-          </button>
-        </div>
-
-        {modalTab === 'overview' ? (
-          <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-12 items-start">
-            {/* Left column: Intro + Version + Update + License Activation + Coffee msg */}
-            <div className="md:col-span-7 space-y-3 text-xs leading-relaxed text-slate-700">
-              {/* Version & Check Update Card */}
-              <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 font-extrabold text-blue-900">
-                      <span>{APP_INFO.name}</span>
-                      <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] text-white">
-                        v{APP_INFO.version}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-blue-800">
-                      Ngày phát hành: <strong>{APP_INFO.releaseDate}</strong> · Tác giả:{' '}
-                      <strong>{APP_INFO.author}</strong>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={checkingUpdate}
-                    onClick={handleCheckUpdate}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                    {checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật'}
-                  </button>
-                </div>
-
-                {updateResult && (
-                  <div
-                    className={`mt-2 rounded-xl border px-2.5 py-2 text-[11px] ${
-                      updateResult.hasUpdate
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                        : 'border-blue-200 bg-white text-slate-700'
-                    }`}
-                  >
-                    <div className="font-bold">{updateResult.message}</div>
-                    {updateResult.releaseNotes && (
-                      <div className="mt-0.5 text-slate-600">{updateResult.releaseNotes}</div>
-                    )}
-                    {updateResult.hasUpdate && updateResult.downloadUrl && (
-                      <a
-                        href={updateResult.downloadUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Tải bản cập nhật v{updateResult.latestVersion}
-                      </a>
-                    )}
-                  </div>
-                )}
-                {updateError && (
-                  <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
-                    {updateError}
-                  </div>
-                )}
-              </div>
-
-              {/* License Key Activation Card */}
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-900">
-                    <KeyRound className="h-4 w-4 text-emerald-700" />
-                    Key kích hoạt bản quyền (Google Sheet)
-                  </div>
-                  <span className="rounded bg-white px-2 py-0.5 font-mono text-[10px] text-slate-600 border border-slate-200">
-                    Mã máy: {deviceId}
-                  </span>
-                </div>
-
-                {license?.status === 'active' ? (
-                  <div className="rounded-xl border border-emerald-300 bg-white p-2.5 text-[11px] text-emerald-900 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-emerald-700">
-                        ✅ Bản quyền đang hoạt động ({license.tier})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleDeactivate}
-                        className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                      >
-                        Gỡ Key khỏi máy này
-                      </button>
-                    </div>
-                    <div>
-                      Key: <code className="font-mono font-bold">{license.key}</code> · Hạn dùng:{' '}
-                      <strong>{license.expiresAt || 'Vĩnh viễn'}</strong>
-                      {license.ownerName ? ` · Chủ sở hữu: ${license.ownerName}` : ''}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={licenseKeyInput}
-                      onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
-                      placeholder="Nhập Key (VD: BHT-XXXX-XXXX-XXXX)"
-                      className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
-                    />
-                    <button
-                      type="button"
-                      disabled={activating || !licenseKeyInput.trim()}
-                      onClick={handleActivateKey}
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {activating ? 'Đang kích hoạt...' : 'Kích hoạt Key'}
-                    </button>
-                  </div>
-                )}
-
-                {licenseFeedback && (
-                  <div
-                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-                      licenseFeedback.ok
-                        ? 'bg-emerald-100 text-emerald-900'
-                        : 'bg-rose-100 text-rose-800'
-                    }`}
-                  >
-                    {licenseFeedback.msg}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>
-                    {cfg.sheetUrl
-                      ? 'Đã kết nối nguồn kiểm tra Google Sheet.'
-                      : 'Chưa gắn link Google Sheet kiểm tra Key.'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('google_sheet')}
-                    className="font-bold text-emerald-700 hover:underline cursor-pointer"
-                  >
-                    ⚙️ Cấu hình / Tạo Key Google Sheet →
-                  </button>
-                </div>
-              </div>
-
-              <p>
-                <strong>{APP_INFO.name}</strong> hỗ trợ giáo viên và người soạn thảo chuyển đổi nhanh tài liệu, đề thi PDF &amp; ảnh chụp sang tệp <strong>Word (.docx)</strong> giữ nguyên bố cục, công thức Toán/Lý/Hóa (OMML, MathType, LaTeX), màu chữ, cỡ chữ và hình vẽ độ nét cao.
-              </p>
-
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
-                <p className="font-bold">☕ Mời tác giả ly cafe</p>
-                <p className="mt-1 text-[11px]">
-                  Nếu phần mềm giúp ích cho công việc giảng dạy và soạn tài liệu của bạn, bạn có thể quét mã VietQR bên cạnh để gửi tặng tác giả một ly cafe ủng hộ phát triển các bản cập nhật mới. Trân trọng cảm ơn!
-                </p>
-              </div>
-            </div>
-
-            {/* Right column: VietQR Card */}
-            <div className="md:col-span-5 flex flex-col items-center">
-              <div className="w-full max-w-[285px] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md">
-                <img
-                  src="/vietqr-bht.jpg"
-                  alt="VietQR BUI HOANG THUAN - BIDV 8856390841"
-                  className="block w-full h-auto"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(APP_INFO.bankAccount);
-                  setCopiedStk(true);
-                  setTimeout(() => setCopiedStk(false), 2000);
-                }}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
-              >
-                {copiedStk ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    Đã sao chép STK: {APP_INFO.bankAccount}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 text-blue-600" />
-                    Sao chép STK: {APP_INFO.bankAccount} (BIDV)
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* Tab 2: Google Sheet License Generator & Key Manager */
-          <div className="mt-4 space-y-4 text-xs">
-            {/* Step 1: Google Sheet / Apps Script connection */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+        <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-12 items-start">
+          {/* Left column: Version + Update + 30-day Trial & License Activation + Intro */}
+          <div className="md:col-span-7 space-y-3 text-xs leading-relaxed text-slate-700">
+            {/* Version & Check Update Card */}
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-extrabold text-slate-800">
-                  1. Kết nối Google Sheet tạo &amp; quản lý mã Key
+                <div>
+                  <div className="flex items-center gap-2 font-extrabold text-blue-900">
+                    <span>{APP_INFO.name}</span>
+                    <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] text-white">
+                      v{APP_INFO.version}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-blue-800">
+                    Ngày phát hành: <strong>{APP_INFO.releaseDate}</strong> · Tác giả:{' '}
+                    <strong>{APP_INFO.author}</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={handleCheckUpdate}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  {checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật'}
+                </button>
+              </div>
+
+              {updateResult && (
+                <div
+                  className={`mt-2 rounded-xl border px-2.5 py-2 text-[11px] ${
+                    updateResult.hasUpdate
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-blue-200 bg-white text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold">{updateResult.message}</div>
+                  {updateResult.releaseNotes && (
+                    <div className="mt-0.5 text-slate-600">{updateResult.releaseNotes}</div>
+                  )}
+                  {updateResult.hasUpdate && updateResult.downloadUrl && (
+                    <a
+                      href={updateResult.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Tải bản cập nhật v{updateResult.latestVersion}
+                    </a>
+                  )}
+                </div>
+              )}
+              {updateError && (
+                <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+                  {updateError}
+                </div>
+              )}
+            </div>
+
+            {/* Trial Status & License Key Activation Card */}
+            <div
+              className={`rounded-2xl border p-3 space-y-2 ${
+                isLicenseActive
+                  ? 'border-emerald-200 bg-emerald-50/50'
+                  : trialStatus.isExpired
+                  ? 'border-rose-300 bg-rose-50/60'
+                  : 'border-emerald-200 bg-emerald-50/50'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-extrabold text-slate-900">
+                  <KeyRound className="h-4 w-4 text-emerald-700" />
+                  Key kích hoạt bản quyền
                 </div>
                 <button
                   type="button"
                   onClick={async () => {
-                    await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_TEMPLATE);
-                    setCopiedScript(true);
-                    setTimeout(() => setCopiedScript(false), 2500);
+                    await navigator.clipboard.writeText(trialStatus.deviceId);
+                    setCopiedDeviceId(true);
+                    setTimeout(() => setCopiedDeviceId(false), 1800);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  title="Nhấn để sao chép Mã máy gửi cho tác giả cấp Key"
+                  className="rounded bg-white px-2 py-0.5 font-mono text-[10px] text-slate-700 border border-slate-300 hover:bg-slate-50 cursor-pointer"
                 >
-                  {copiedScript ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" /> Đã sao chép mã Google Apps Script!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" /> Sao chép mã Google Apps Script (Code.gs)
-                    </>
-                  )}
+                  {copiedDeviceId ? '✓ Đã chép Mã máy' : `Mã máy: ${trialStatus.deviceId}`}
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-                <label className="md:col-span-6">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    URL Google Apps Script (/exec) hoặc link Google Sheet chia sẻ CSV
-                  </span>
-                  <input
-                    type="text"
-                    value={cfg.sheetUrl}
-                    onChange={(e) => updateCfg({ sheetUrl: e.target.value })}
-                    placeholder="https://script.google.com/macros/s/.../exec hoặc https://docs.google.com/spreadsheets/d/..."
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px]"
-                  />
-                </label>
+              {!isLicenseActive && (
+                <div
+                  className={`rounded-xl border px-2.5 py-2 text-[11px] ${
+                    trialStatus.isExpired
+                      ? 'border-rose-200 bg-white text-rose-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {trialStatus.isExpired ? (
+                    <span>
+                      <strong>Đã hết hạn dùng thử {trialStatus.totalDays} ngày</strong>
+                      {trialStatus.tampered ? ' (dữ liệu thời gian không hợp lệ)' : ''}. Gỡ cài đặt và cài lại sẽ không khôi phục ngày dùng thử. Vui lòng liên hệ tác giả{' '}
+                      <strong>{APP_INFO.author}</strong> để mua Key kích hoạt bản quyền tiếp tục sử dụng.
+                    </span>
+                  ) : (
+                    <span>
+                      Bạn đang sử dụng bản <strong>dùng thử {trialStatus.totalDays} ngày</strong> — còn lại{' '}
+                      <strong>{trialStatus.daysRemaining} ngày</strong> (cố định theo máy, không gia hạn khi gỡ cài đặt và cài lại).
+                    </span>
+                  )}
+                </div>
+              )}
 
-                <label className="md:col-span-3">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    URL cập nhật (tùy chọn)
-                  </span>
-                  <input
-                    type="text"
-                    value={cfg.updateUrl}
-                    onChange={(e) => updateCfg({ updateUrl: e.target.value })}
-                    placeholder="Mặc định lấy từ Apps Script"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-[11px]"
-                  />
-                </label>
-
-                <label className="md:col-span-3">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    Mật khẩu quản trị (nếu đặt)
-                  </span>
-                  <div className="mt-1 flex items-center gap-1">
-                    <input
-                      type={showAdminPass ? 'text' : 'password'}
-                      value={cfg.adminSecret}
-                      onChange={(e) => updateCfg({ adminSecret: e.target.value })}
-                      placeholder="Để trống nếu không đặt"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px]"
-                    />
+              {isLicenseActive ? (
+                <div className="rounded-xl border border-emerald-300 bg-white p-2.5 text-[11px] text-emerald-900 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-700">
+                      ✅ Bản quyền đang hoạt động ({license.tier})
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setShowAdminPass((v) => !v)}
-                      className="rounded-lg border border-slate-300 bg-white p-1.5 hover:bg-slate-100 cursor-pointer"
+                      onClick={handleDeactivate}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
                     >
-                      {showAdminPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      Gỡ Key khỏi máy này
                     </button>
                   </div>
-                </label>
-              </div>
-
-              <details className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
-                <summary className="font-bold text-slate-800 cursor-pointer">
-                  Hướng dẫn thiết lập Google Sheet tự tạo Key &amp; quản lý Key trong 1 phút
-                </summary>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-4">
-                  <li>Tạo 1 Google Sheet mới → vào menu <strong>Tiện ích mở rộng → Apps Script</strong>.</li>
-                  <li>Bấm nút <strong>Sao chép mã Google Apps Script (Code.gs)</strong> ở trên, dán vào Apps Script và Lưu (<code>Ctrl+S</code>).</li>
-                  <li>Tải lại trang Google Sheet để thấy menu <strong>🔑 BHT License Manager</strong> → chọn <strong>Khởi tạo Sheet Keys &amp; Config chuẩn</strong> (hoặc tạo nhanh Key ngay trên Sheet).</li>
-                  <li>Trong Apps Script bấm <strong>Triển khai → Tệp triển khai mới → Ứng dụng web</strong> (Thực thi: <em>Tôi</em>, Quyền truy cập: <em>Bất kỳ ai</em>) rồi dán link <code>.../exec</code> vào ô phía trên.</li>
-                </ol>
-              </details>
-            </div>
-
-            {/* Step 2: Generate new License Keys */}
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
-              <div className="font-extrabold text-emerald-900">
-                2. Tạo mã Key bản quyền mới
-              </div>
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                <label>
-                  <span className="text-[11px] font-semibold text-slate-600">Số lượng Key</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={genCount}
-                    onChange={(e) => setGenCount(Math.max(1, Number(e.target.value) || 1))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                </label>
-                <label>
-                  <span className="text-[11px] font-semibold text-slate-600">Gói bản quyền</span>
-                  <select
-                    value={genTier}
-                    onChange={(e) => setGenTier(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                  >
-                    <option value="PRO">PRO</option>
-                    <option value="VIP">VIP</option>
-                    <option value="PRO-1Y">PRO 1 Năm</option>
-                    <option value="TRIAL">Dùng thử</option>
-                  </select>
-                </label>
-                <label>
-                  <span className="text-[11px] font-semibold text-slate-600">Ngày hết hạn</span>
-                  <input
-                    type="text"
-                    value={genExpires}
-                    onChange={(e) => setGenExpires(e.target.value)}
-                    placeholder="Vĩnh viễn hoặc 2027-12-31"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                </label>
-                <label>
-                  <span className="text-[11px] font-semibold text-slate-600">Số máy tối đa</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={genMaxDevices}
-                    onChange={(e) => setGenMaxDevices(Math.max(1, Number(e.target.value) || 1))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                </label>
-                <label>
-                  <span className="text-[11px] font-semibold text-slate-600">Ghi chú / Khách hàng</span>
-                  <input
-                    type="text"
-                    value={genNote}
-                    onChange={(e) => setGenNote(e.target.value)}
-                    placeholder="VD: Thầy Nam - Cafe"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={sheetLoading}
-                  onClick={handleGenerateKeys}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {isAppsScriptUrl(cfg.sheetUrl)
-                    ? `Tạo ${genCount} Key & Ghi lên Google Sheet`
-                    : `Tạo nhanh ${genCount} Key`}
-                </button>
-                <button
-                  type="button"
-                  disabled={sheetLoading || !cfg.sheetUrl.trim()}
-                  onClick={handleLoadFromSheet}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100 disabled:opacity-45 cursor-pointer"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${sheetLoading ? 'animate-spin' : ''}`} />
-                  Tải danh sách Key từ Google Sheet
-                </button>
-                {sheetKeys.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const csv = buildKeysCsvContent(sheetKeys);
-                      triggerBlobDownload(
-                        new Blob([csv], { type: 'text/csv;charset=utf-8' }),
-                        'BHT_License_Keys.csv'
-                      );
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Xuất CSV nhập Google Sheet
-                  </button>
-                )}
-              </div>
-
-              {sheetMsg && (
-                <div className="rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700">
-                  {sheetMsg}
-                </div>
-              )}
-            </div>
-
-            {/* Step 3: Key List Table */}
-            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2 font-bold text-slate-800">
-                <span>3. Danh sách Key ({sheetKeys.length})</span>
-                {sheetKeys.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(sheetKeys.map((k) => k.key).join('\n'));
-                      setSheetMsg(`Đã sao chép ${sheetKeys.length} mã Key vào Clipboard.`);
-                    }}
-                    className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
-                  >
-                    📋 Sao chép toàn bộ Key
-                  </button>
-                )}
-              </div>
-
-              {sheetKeys.length === 0 ? (
-                <div className="p-6 text-center text-[11px] text-slate-500">
-                  Chưa có Key nào trong bảng. Hãy bấm <strong>Tạo nhanh Key</strong> hoặc dán link Google Sheet rồi bấm <strong>Tải danh sách Key từ Google Sheet</strong>.
+                  <div>
+                    Key: <code className="font-mono font-bold">{license.key}</code> · Hạn dùng:{' '}
+                    <strong>{license.expiresAt || 'Vĩnh viễn'}</strong>
+                    {license.ownerName ? ` · Chủ sở hữu: ${license.ownerName}` : ''}
+                  </div>
                 </div>
               ) : (
-                <div className="max-h-60 overflow-auto">
-                  <table className="w-full border-collapse text-[11px]">
-                    <thead className="sticky top-0 bg-slate-100 text-left text-slate-600">
-                      <tr>
-                        <th className="px-3 py-1.5">Mã Key</th>
-                        <th className="px-2 py-1.5">Trạng thái</th>
-                        <th className="px-2 py-1.5">Gói</th>
-                        <th className="px-2 py-1.5">Hạn dùng</th>
-                        <th className="px-2 py-1.5">Máy</th>
-                        <th className="px-2 py-1.5">Ghi chú</th>
-                        <th className="px-2 py-1.5 text-right">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sheetKeys.map((rec) => (
-                        <tr key={rec.key} className="border-t border-slate-100 hover:bg-slate-50">
-                          <td className="px-3 py-1.5 font-mono font-bold text-slate-900">
-                            {rec.key}
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                rec.status === 'REVOKED'
-                                  ? 'bg-rose-100 text-rose-700'
-                                  : 'bg-emerald-100 text-emerald-700'
-                              }`}
-                            >
-                              {rec.status}
-                            </span>
-                          </td>
-                          <td className="px-2 py-1.5 font-semibold">{rec.tier}</td>
-                          <td className="px-2 py-1.5 text-slate-600">{rec.expiresAt}</td>
-                          <td className="px-2 py-1.5 text-slate-600">
-                            {rec.usedDevices.length}/{rec.maxDevices}
-                          </td>
-                          <td className="px-2 py-1.5 text-slate-600">{rec.note || '—'}</td>
-                          <td className="px-2 py-1.5 text-right whitespace-nowrap space-x-1">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await navigator.clipboard.writeText(rec.key);
-                                setCopiedKeyId(rec.key);
-                                setTimeout(() => setCopiedKeyId(null), 1500);
-                              }}
-                              className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-semibold hover:bg-slate-100 cursor-pointer"
-                            >
-                              {copiedKeyId === rec.key ? '✓ Chép' : 'Copy'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setLicenseKeyInput(rec.key);
-                                setModalTab('overview');
-                              }}
-                              className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
-                            >
-                              Dùng thử
-                            </button>
-                            {isAppsScriptUrl(cfg.sheetUrl) && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleKeyStatus(rec)}
-                                className="inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
-                              >
-                                {rec.status === 'REVOKED' ? (
-                                  <>
-                                    <Unlock className="h-2.5 w-2.5" /> Mở
-                                  </>
-                                ) : (
-                                  <>
-                                    <Lock className="h-2.5 w-2.5" /> Khóa
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={licenseKeyInput}
+                    onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
+                    placeholder="Nhập Key bản quyền (VD: BHT-XXXX-XXXX-XXXX)"
+                    className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
+                  />
+                  <button
+                    type="button"
+                    disabled={activating || !licenseKeyInput.trim()}
+                    onClick={handleActivateKey}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {activating ? 'Đang kích hoạt...' : 'Kích hoạt Key'}
+                  </button>
+                </div>
+              )}
+
+              {licenseFeedback && (
+                <div
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                    licenseFeedback.ok
+                      ? 'bg-emerald-100 text-emerald-900'
+                      : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  {licenseFeedback.msg}
                 </div>
               )}
             </div>
+
+            <p>
+              <strong>{APP_INFO.name}</strong> do tác giả <strong>{APP_INFO.author}</strong> phát triển, hỗ trợ giáo viên và người soạn thảo chuyển đổi nhanh tài liệu, đề thi PDF &amp; ảnh chụp sang tệp <strong>Word (.docx)</strong> giữ nguyên bố cục, công thức Toán/Lý/Hóa (OMML, MathType, LaTeX), màu chữ, cỡ chữ và hình vẽ độ nét cao.
+            </p>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+              <p className="font-bold">☕ Mời tác giả ly cafe / Liên hệ mua Key bản quyền</p>
+              <p className="mt-1 text-[11px]">
+                Quét mã VietQR bên cạnh (BIDV · <strong>{APP_INFO.accountOwner}</strong> · STK <strong>{APP_INFO.bankAccount}</strong>) để mời tác giả <strong>{APP_INFO.author}</strong> ly cafe hoặc thanh toán Key bản quyền phần mềm (ghi kèm Mã máy ở mục trên khi chuyển khoản). Trân trọng cảm ơn!
+              </p>
+            </div>
           </div>
-        )}
+
+          {/* Right column: VietQR Card */}
+          <div className="md:col-span-5 flex flex-col items-center">
+            <div className="w-full max-w-[285px] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md">
+              <img
+                src="/vietqr-bht.jpg"
+                alt="VietQR BUI HOANG THUAN - BIDV 8856390841"
+                className="block w-full h-auto"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(APP_INFO.bankAccount);
+                setCopiedStk(true);
+                setTimeout(() => setCopiedStk(false), 2000);
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+            >
+              {copiedStk ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  Đã sao chép STK: {APP_INFO.bankAccount}
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-blue-600" />
+                  Sao chép STK: {APP_INFO.bankAccount} (BIDV)
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
