@@ -1,0 +1,17 @@
+{
+  "name": "BHT pdf to word — Chuyển PDF sang Word giữ công thức",
+  "short_name": "BHT pdf to word",
+  "description": "Chuyển đề thi PDF và ảnh chụp sang Word (.docx) giữ nguyên công thức Toán/Lý/Hóa và hình vẽ cắt tự động 300 DPI.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

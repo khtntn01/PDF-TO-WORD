@@ -1,0 +1,56 @@
+{
+  "name": "bht-pdf-to-word-windows",
+  "version": "3.0.0",
+  "description": "BHT pdf to word — Chuyển đề PDF & Ảnh chụp sang Word (.docx) giữ nguyên công thức và hình vẽ",
+  "main": "main.cjs",
+  "author": "Bui Hoang Thuan",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:all": "electron-builder --win nsis portable",
+    "dist:installer": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.bht.pdftoword.desktop",
+    "productName": "BHT pdf to word",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "web-dist/**/*",
+      "build/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BHT pdf to word",
+      "artifactName": "BHT-pdf-to-word-Cai-Dat-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "BHT-pdf-to-word-Khong-Can-Cai-Dat-Portable-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

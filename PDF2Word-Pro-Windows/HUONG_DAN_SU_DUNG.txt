@@ -1,0 +1,37 @@
+========================================================================
+BHT PDF TO WORD v3.0 — HƯỚNG DẪN SỬ DỤNG TRÊN WINDOWS
+Chuyển đề thi PDF & Ảnh chụp sang Word (.docx) giữ công thức và hình vẽ
+========================================================================
+
+1. CÁC PHIÊN BẢN ĐÃ ĐÓNG GÓI SẴN
+------------------------------------------------------------------------
+(A) PHIÊN BẢN CÀI ĐẶT TRÊN MÁY TÍNH (Installer):
+    Tệp: PDF2Word-Pro-Windows\release\BHT-pdf-to-word-Cai-Dat-Setup-3.0.0.exe
+    - Nhấp đúp để cài đặt như phần mềm Windows chuẩn.
+    - Tự động tạo biểu tượng (Shortcut) "BHT pdf to word" ngoài Desktop
+      và Start Menu, có trình gỡ cài đặt đầy đủ.
+
+(B) PHIÊN BẢN KHÔNG CẦN CÀI ĐẶT (Portable — chạy ngay):
+    1. Tệp đơn 1 file duy nhất (tiện chép USB chia sẻ):
+       PDF2Word-Pro-Windows\release\BHT-pdf-to-word-Khong-Can-Cai-Dat-Portable-3.0.0.exe
+    2. Thư mục Portable mở tức thì (không chờ giải nén):
+       PDF2Word-Pro-Windows\release\win-unpacked\BHT pdf to word.exe
+       (Hoặc nhấp đúp PDF2Word-Pro-Windows\CHAY_NGAY_KHONG_CAN_CAI_DAT.bat)
+
+2. CÁC MENU TRÊN ỨNG DỤNG
+------------------------------------------------------------------------
+- Bấm vào logo "BHT pdf to word" ở góc trên bên trái để quay về màn hình
+  trang chủ ban đầu bất cứ lúc nào.
+- Menu Tệp: Về trang chủ, Tải lại ứng dụng, Thoát.
+- Menu Trợ giúp: Mở hướng dẫn chi tiết từng chức năng, từng menu (F1).
+- Menu Mời ly cafe: Xem giới thiệu phần mềm & mã VietQR (BUI HOANG THUAN -
+  BIDV 8856390841) để ủng hộ tác giả.
+
+3. MINH BẠCH KẾT NỐI MẠNG & LƯU TRỮ DỮ LIỆU
+------------------------------------------------------------------------
+- Chạy 100% NGOẠI TUYẾN (Offline): đọc PDF 2D, tách/khoanh hình, khử bóng,
+  xem trước KaTeX, soát lỗi, xuất Word (.docx), Slide HTML / PowerPoint,
+  Markdown / XeLaTeX (.zip).
+- Cần kết nối mạng (Internet): gọi API Google Gemini (bằng Key cá nhân)
+  và tải gói ngôn ngữ OCR (vie+eng) ở lần quét ảnh đầu tiên.
+========================================================================
