@@ -821,23 +821,40 @@ export const CoffeeModal: React.FC<{
                 <div
                   className={`mt-2 rounded-xl border px-2.5 py-2 text-[11px] ${
                     updateResult.hasUpdate
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                       : 'border-blue-200 bg-white text-slate-700'
                   }`}
                 >
-                  <div className="font-bold">{updateResult.message}</div>
-                  {updateResult.releaseNotes && (
-                    <div className="mt-0.5 text-slate-600">{updateResult.releaseNotes}</div>
-                  )}
-                  {updateResult.hasUpdate && updateResult.downloadUrl && (
-                    <a
-                      href={updateResult.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Tải bản cập nhật v{updateResult.latestVersion}
-                    </a>
+                  {updateResult.hasUpdate ? (
+                    <>
+                      <div className="font-bold text-emerald-900">
+                        🎉 Đã có phiên bản mới v{updateResult.latestVersion} (bạn đang dùng v{updateResult.currentVersion}). Bạn có muốn cập nhật ngay không?
+                      </div>
+                      {updateResult.releaseNotes && (
+                        <div className="mt-1 text-slate-700">{updateResult.releaseNotes}</div>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {updateResult.downloadUrl && (
+                          <a
+                            href={updateResult.downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-700"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Có, cập nhật ngay (v{updateResult.latestVersion})
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setUpdateResult(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Để sau
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="font-bold text-blue-900">{updateResult.message}</div>
                   )}
                 </div>
               )}
@@ -861,7 +878,7 @@ export const CoffeeModal: React.FC<{
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-extrabold text-slate-900">
                   <KeyRound className="h-4 w-4 text-emerald-700" />
-                  Key kích hoạt bản quyền
+                  Nhập key kích hoạt bản quyền
                 </div>
                 <button
                   type="button"
@@ -961,7 +978,7 @@ export const CoffeeModal: React.FC<{
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
               <p className="font-bold">☕ Mời tác giả ly cafe / Liên hệ mua Key bản quyền</p>
               <p className="mt-1 text-[11px]">
-                Quét mã VietQR bên cạnh (BIDV · <strong>{APP_INFO.accountOwner}</strong> · STK <strong>{APP_INFO.bankAccount}</strong>) để mời tác giả <strong>{APP_INFO.author}</strong> ly cafe hoặc thanh toán Key bản quyền phần mềm (ghi kèm Mã máy ở mục trên khi chuyển khoản). Trân trọng cảm ơn!
+                Quét mã VietQR bên cạnh (BIDV · <strong>{APP_INFO.author}</strong> · STK <strong>{APP_INFO.bankAccount}</strong>) để mời tác giả <strong>{APP_INFO.author}</strong> ly cafe hoặc thanh toán Key bản quyền phần mềm (ghi kèm Mã máy ở mục trên khi chuyển khoản). Trân trọng cảm ơn!
               </p>
             </div>
           </div>
@@ -971,7 +988,7 @@ export const CoffeeModal: React.FC<{
             <div className="w-full max-w-[285px] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md">
               <img
                 src="/vietqr-bht.jpg"
-                alt="VietQR BUI HOANG THUAN - BIDV 8856390841"
+                alt="VietQR BIDV 8856390841 - Bùi Hoàng Thuấn"
                 className="block w-full h-auto"
               />
             </div>

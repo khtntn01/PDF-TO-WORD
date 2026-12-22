@@ -9,7 +9,6 @@ import type {
 
 const DEVICE_ID_STORAGE_KEY = 'bht_pdf2word_device_id_v1';
 const LICENSE_STORAGE_KEY = 'bht_pdf2word_license_v1';
-const LICENSE_CONFIG_STORAGE_KEY = 'bht_pdf2word_license_cfg_v1';
 const TRIAL_STORAGE_KEY = 'bht_pdf2word_trial_v1';
 const DAY_MS = 86_400_000;
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -173,22 +172,9 @@ export function saveLocalTrialAnchor(deviceId: string, firstRunAt: number, lastS
 }
 
 export function loadLicenseConfig(): GoogleSheetLicenseConfig {
-  const raw = safeStorageGet(LICENSE_CONFIG_STORAGE_KEY);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Partial<GoogleSheetLicenseConfig>;
-      return {
-        sheetUrl: (APP_INFO.defaultLicenseSheetUrl || parsed.sheetUrl || '').trim(),
-        updateUrl: (APP_INFO.defaultUpdateManifestUrl || parsed.updateUrl || '').trim(),
-        adminSecret: '',
-      };
-    } catch {
-      // fall through to defaults
-    }
-  }
   return {
-    sheetUrl: APP_INFO.defaultLicenseSheetUrl,
-    updateUrl: APP_INFO.defaultUpdateManifestUrl,
+    sheetUrl: APP_INFO.defaultLicenseSheetUrl.trim(),
+    updateUrl: APP_INFO.defaultUpdateManifestUrl.trim(),
     adminSecret: '',
   };
 }
@@ -203,9 +189,19 @@ export function loadSavedLicense(): LicenseActivation | null {
   }
 }
 
+function isDesktopElectronHost(): boolean {
+  return (
+    typeof fetch !== 'undefined' &&
+    typeof window !== 'undefined' &&
+    window.location?.hostname === '127.0.0.1' &&
+    typeof navigator !== 'undefined' &&
+    /Electron/i.test(navigator.userAgent)
+  );
+}
+
 export function saveLicenseActivation(license: LicenseActivation): void {
   safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(license));
-  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+  if (isDesktopElectronHost()) {
     fetch('/__bht_api/license', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -216,7 +212,7 @@ export function saveLicenseActivation(license: LicenseActivation): void {
 
 export function clearSavedLicense(): void {
   safeStorageRemove(LICENSE_STORAGE_KEY);
-  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+  if (isDesktopElectronHost()) {
     fetch('/__bht_api/license', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -236,7 +232,7 @@ export async function syncTrialAndLicenseWithHost(): Promise<{
   const localAnchor = loadLocalTrialAnchor();
   const localLicense = loadSavedLicense();
 
-  if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+  if (isDesktopElectronHost()) {
     try {
       const res = await fetch('/__bht_api/trial-sync', {
         method: 'POST',
@@ -591,7 +587,7 @@ async function postAppsScriptJson<T>(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Máy chủ bản quyền Google Sheet trả về HTTP ${res.status}`);
+    throw new Error(`Máy chủ kiểm tra bản quyền trả về lỗi HTTP ${res.status}.`);
   }
   return (await res.json()) as T;
 }
@@ -608,7 +604,7 @@ export async function activateLicenseWithGoogleSheet(params: {
   }
   if (!url) {
     throw new Error(
-      `Phần mềm chưa được gắn link Google Sheet bản quyền từ tác giả ${APP_INFO.author}. Vui lòng liên hệ tác giả để nhận bản cập nhật hoặc cấu hình Google Sheet.`
+      `Hệ thống kích hoạt bản quyền trực tuyến chưa được kết nối. Vui lòng liên hệ tác giả ${APP_INFO.author} để được cấp Key hoặc hỗ trợ kích hoạt.`
     );
   }
 
@@ -746,7 +742,7 @@ export async function checkForAppUpdate(
       checkedAt,
       message: hasUpdate
         ? `Đã có phiên bản mới v${latestVersion}! (Đang dùng v${currentVersion})`
-        : `Bạn đang dùng phiên bản mới nhất (v${currentVersion}).`,
+        : `✅ Bạn đang sử dụng phiên bản mới nhất (v${currentVersion}).`,
     };
   }
 
@@ -775,6 +771,6 @@ export async function checkForAppUpdate(
     checkedAt,
     message: hasUpdate
       ? `Đã có phiên bản mới v${latestVersion}! (Đang dùng v${currentVersion})`
-      : `Bạn đang dùng phiên bản mới nhất (v${currentVersion}).`,
+      : `✅ Bạn đang sử dụng phiên bản mới nhất (v${currentVersion}).`,
   };
 }
