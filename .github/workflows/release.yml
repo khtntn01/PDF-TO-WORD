@@ -1,0 +1,66 @@
+name: Build & Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v3.0.0)'
+        required: true
+        default: 'v3.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies, test & build web bundle
+        shell: powershell
+        run: |
+          npm ci
+          npx vitest run
+          npm run build
+
+      - name: Package Windows Installer (Setup) & Portable EXEs
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path PDF2Word-Pro-Windows/web-dist -Force | Out-Null
+          Copy-Item dist/* PDF2Word-Pro-Windows/web-dist/ -Recurse -Force
+          Push-Location PDF2Word-Pro-Windows
+          npm ci
+          npm run dist:all
+          Pop-Location
+
+      - name: Upload EXE installers to GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $exes = Get-ChildItem -Path PDF2Word-Pro-Windows/release -Filter 'BHT-pdf-to-word-*.exe' -File | Select-Object -ExpandProperty FullName
+          if (-not $exes -or $exes.Count -eq 0) {
+            throw 'Khong tim thay file EXE dau ra trong PDF2Word-Pro-Windows/release'
+          }
+
+          gh release view "$tag" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$tag" @exes --clobber --repo "${{ github.repository }}"
+          } else {
+            gh release create "$tag" @exes `
+              --title "BHT pdf to word $tag" `
+              --notes "Phát hành chính thức BHT pdf to word $tag (bao gồm bản Cài đặt Setup .exe và bản Không cần cài đặt Portable .exe)." `
+              --repo "${{ github.repository }}"
+          }
