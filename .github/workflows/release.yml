@@ -66,6 +66,7 @@ jobs:
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --draft=false --title "BHT pdf to word $TAG" --notes-file /tmp/release_notes.txt --repo "${{ github.repository }}"
           else
             gh release create "$TAG" "${FILES[@]}" \
               --title "BHT pdf to word $TAG" \
