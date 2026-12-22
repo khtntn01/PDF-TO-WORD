@@ -45,22 +45,30 @@ jobs:
           Pop-Location
 
       - name: Upload EXE installers to GitHub Release
-        shell: powershell
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          $exes = Get-ChildItem -Path PDF2Word-Pro-Windows/release -Filter 'BHT-pdf-to-word-*.exe' -File | Select-Object -ExpandProperty FullName
-          if (-not $exes -or $exes.Count -eq 0) {
-            throw 'Khong tim thay file EXE dau ra trong PDF2Word-Pro-Windows/release'
-          }
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          ls -la PDF2Word-Pro-Windows/release
+          shopt -s nullglob
+          FILES=(PDF2Word-Pro-Windows/release/BHT-pdf-to-word-*.exe)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No EXE files found in PDF2Word-Pro-Windows/release"
+            exit 1
+          fi
 
-          gh release view "$tag" --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload "$tag" @exes --clobber --repo "${{ github.repository }}"
-          } else {
-            gh release create "$tag" @exes `
-              --title "BHT pdf to word $tag" `
-              --notes "Phát hành chính thức BHT pdf to word $tag (bao gồm bản Cài đặt Setup .exe và bản Không cần cài đặt Portable .exe)." `
+          cat > /tmp/release_notes.txt << 'EOF'
+          Phát hành chính thức **BHT pdf to word**:
+          - **Bản Cài đặt:** `BHT-pdf-to-word-Cai-Dat-Setup-*.exe`
+          - **Bản Không cần cài đặt (Portable):** `BHT-pdf-to-word-Khong-Can-Cai-Dat-Portable-*.exe`
+          EOF
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "BHT pdf to word $TAG" \
+              --notes-file /tmp/release_notes.txt \
               --repo "${{ github.repository }}"
-          }
+          fi
