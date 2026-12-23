@@ -440,6 +440,20 @@ Nội dung bên trái hình vẽ
     const expiredEval = evaluateCsvRecordForDevice({ ...parsed[0], expiresAt: '2020-01-01' }, 'BHT-PC-AAA');
     expect(expiredEval.status).toBe('expired');
 
+    // Verify 10-column DanhSachKey format from Google Sheet screenshot
+    const danhSachCsv = [
+      'Mã Key,Tên khách hàng,SĐT / Email,Trạng thái,Số ngày (0=Vĩnh viễn),Ngày hết hạn,Mã máy (HWID),Ngày kích hoạt,Lần cuối kiểm tra,Ghi chú',
+      'BHT-3P7D-UBAS-YKVF,admin,0912345678,HoatDong,1,23/12/2099 15:13:09,BHT-WIN-5000181D61FE,22/12/2026 15:13:09,22/12/2026 15:21:23,Gói 1 ngày',
+      'BHT-LOCK-1111-2222,Khach A,,BiKhoa,0,Vĩnh viễn,,,,Khóa thử',
+    ].join('\n');
+    const dsRecords = parseGoogleSheetKeyRecords(danhSachCsv);
+    expect(dsRecords.length).toBe(2);
+    expect(dsRecords[0].tier).toBe('Gói 1 ngày');
+    expect(dsRecords[0].note).toBe('admin');
+    expect(evaluateCsvRecordForDevice(dsRecords[0], 'BHT-WIN-5000181D61FE').status).toBe('active');
+    expect(evaluateCsvRecordForDevice(dsRecords[0], 'BHT-WIN-OTHER').status).toBe('invalid');
+    expect(evaluateCsvRecordForDevice(dsRecords[1], 'BHT-WIN-5000181D61FE').status).toBe('revoked');
+
     expect(normalizeGoogleSheetCsvUrl('https://docs.google.com/spreadsheets/d/abc123XYZ/edit?gid=45#gid=45')).toBe(
       'https://docs.google.com/spreadsheets/d/abc123XYZ/export?format=csv&gid=45'
     );

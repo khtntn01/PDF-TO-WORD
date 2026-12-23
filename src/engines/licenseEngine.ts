@@ -453,11 +453,16 @@ export function parseGoogleSheetKeyRecords(csvText: string): GoogleSheetKeyRecor
 
   const cKey = findCol(['key', 'makey', 'licensekey', 'ma'], 0);
   const cStatus = findCol(['trangthai', 'status', 'tinhtrang'], 1);
-  const cTier = findCol(['goibanquyen', 'goi', 'tier', 'plan'], 2);
+  const cTier = findCol(['goibanquyen', 'goi', 'tier', 'plan'], -1);
+  const cDays = findCol(['songay0vinhvien', 'songay', 'days'], -1);
   const cExp = findCol(['ngayhethan', 'hethan', 'expiresat', 'expiry'], 3);
-  const cMax = findCol(['somaytoida', 'somay', 'maxdevices', 'devices'], 4);
-  const cUsed = findCol(['maydakichhoat', 'useddevices', 'deviceids', 'machineid'], 5);
-  const cNote = findCol(['ghichu', 'note', 'ten', 'owner'], 6);
+  const cMax = findCol(['somaytoida', 'somay', 'maxdevices', 'devices'], -1);
+  const cUsed = findCol(
+    ['mamayhwid', 'mamay', 'hwid', 'maydakichhoat', 'useddevices', 'deviceids', 'machineid'],
+    5
+  );
+  const cOwner = findCol(['tenkhachhang', 'khachhang', 'ten', 'owner'], -1);
+  const cNote = findCol(['ghichu', 'note'], 6);
   const cAct = findCol(['ngaykichhoat', 'activatedat'], 7);
 
   const records: GoogleSheetKeyRecord[] = [];
@@ -465,24 +470,35 @@ export function parseGoogleSheetKeyRecords(csvText: string): GoogleSheetKeyRecor
     const r = rows[i];
     const keyVal = (r[cKey] || '').trim().toUpperCase();
     if (!keyVal) continue;
-    const rawUsed = (r[cUsed] || '').trim();
+    const rawUsed = cUsed >= 0 ? (r[cUsed] || '').trim() : '';
     const usedDevices = rawUsed
       ? rawUsed
           .split(/[;,]/)
           .map((s) => s.trim())
           .filter(Boolean)
       : [];
-    const parsedMax = parseInt((r[cMax] || '1').trim(), 10);
+    const parsedMax = cMax >= 0 ? parseInt((r[cMax] || '1').trim(), 10) : 1;
+    const daysVal = cDays >= 0 ? parseInt((r[cDays] || '0').trim(), 10) : NaN;
+    const tierVal =
+      cTier >= 0 && (r[cTier] || '').trim()
+        ? (r[cTier] || '').trim()
+        : Number.isFinite(daysVal)
+        ? daysVal === 0
+          ? 'Vĩnh viễn'
+          : `Gói ${daysVal} ngày`
+        : 'PRO';
+    const ownerVal = cOwner >= 0 ? (r[cOwner] || '').trim() : '';
+    const noteVal = cNote >= 0 ? (r[cNote] || '').trim() : '';
 
     records.push({
       key: keyVal,
-      status: (r[cStatus] || 'ACTIVE').trim().toUpperCase(),
-      tier: (r[cTier] || 'PRO').trim() || 'PRO',
-      expiresAt: (r[cExp] || 'Vĩnh viễn').trim() || 'Vĩnh viễn',
+      status: (cStatus >= 0 ? r[cStatus] || 'ACTIVE' : 'ACTIVE').trim().toUpperCase(),
+      tier: tierVal,
+      expiresAt: (cExp >= 0 ? r[cExp] || 'Vĩnh viễn' : 'Vĩnh viễn').trim() || 'Vĩnh viễn',
       maxDevices: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 1,
       usedDevices,
-      note: (r[cNote] || '').trim(),
-      activatedAt: (r[cAct] || '').trim(),
+      note: ownerVal || noteVal,
+      activatedAt: cAct >= 0 ? (r[cAct] || '').trim() : '',
     });
   }
   return records;
@@ -493,13 +509,27 @@ export function isDateExpired(expiresAt: string, now = new Date()): boolean {
   if (!s || /vĩnh viễn|vinh vien|lifetime|forever|khong/i.test(s)) return false;
 
   let target: Date | null = null;
-  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
   if (iso) {
-    target = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), 23, 59, 59);
+    target = new Date(
+      Number(iso[1]),
+      Number(iso[2]) - 1,
+      Number(iso[3]),
+      iso[4] !== undefined ? Number(iso[4]) : 23,
+      iso[5] !== undefined ? Number(iso[5]) : 59,
+      iso[6] !== undefined ? Number(iso[6]) : 59
+    );
   } else {
-    const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
     if (dmy) {
-      target = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]), 23, 59, 59);
+      target = new Date(
+        Number(dmy[3]),
+        Number(dmy[2]) - 1,
+        Number(dmy[1]),
+        dmy[4] !== undefined ? Number(dmy[4]) : 23,
+        dmy[5] !== undefined ? Number(dmy[5]) : 59,
+        dmy[6] !== undefined ? Number(dmy[6]) : 59
+      );
     }
   }
   if (!target || Number.isNaN(target.getTime())) return false;
@@ -512,7 +542,7 @@ export function evaluateCsvRecordForDevice(
   now = new Date()
 ): LicenseActivation {
   const nowIso = now.toLocaleString('vi-VN');
-  if (/REVOKED|KHOA|LOCKED|BLOCKED|DISABLED|HUY/.test(record.status)) {
+  if (/REVOKED|BIKHOA|KHOA|LOCKED|BLOCKED|DISABLED|HUY/.test(record.status)) {
     return {
       key: record.key,
       status: 'revoked',
