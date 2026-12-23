@@ -9,6 +9,10 @@ export const APP_INFO = {
   trialDays: 30,
   githubRepo: 'khtntn01/PDF-TO-WORD',
   // Tác giả dán link Google Apps Script Web App (/exec) hoặc Google Sheet CSV của file "QUẢN LÝ BẢN QUYỀN BHT PDF TO WORD" vào đây trước khi build EXE:
-  defaultLicenseSheetUrl: (import.meta.env.VITE_LICENSE_SHEET_URL as string | undefined) || '',
-  defaultUpdateManifestUrl: (import.meta.env.VITE_UPDATE_MANIFEST_URL as string | undefined) || '',
+  defaultLicenseSheetUrl:
+    (import.meta.env.VITE_LICENSE_SHEET_URL as string | undefined) ||
+    'https://script.google.com/macros/s/AKfycby6SkpeTkEDC3xFh3pOHyiZie5qjhMTL5v3lHDYGKnunARgqMBwk0LHKpya3SXfAkea/exec',
+  defaultUpdateManifestUrl:
+    (import.meta.env.VITE_UPDATE_MANIFEST_URL as string | undefined) ||
+    'https://script.google.com/macros/s/AKfycby6SkpeTkEDC3xFh3pOHyiZie5qjhMTL5v3lHDYGKnunARgqMBwk0LHKpya3SXfAkea/exec',
 } as const;
