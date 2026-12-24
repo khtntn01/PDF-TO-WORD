@@ -24,6 +24,7 @@ import {
   checkForAppUpdate,
   compareSemver,
   computeTrialStatus,
+  enforceLocalLicenseExpiry,
   evaluateCsvRecordForDevice,
   generateLicenseBatch,
   loadLocalTrialAnchor,
@@ -578,5 +579,26 @@ Nội dung bên trái hình vẽ
     );
     // 90-degree short axis label should NOT be flagged as watermark
     expect(isWatermarkTextItem('x (cm)', [0, 1, -1, 0, 200, 400], 10, 0.5)).toBe(false);
+  });
+
+  it('automatically marks an expired 1-day license as expired after its expiresAt timestamp', () => {
+    const activeLic = {
+      key: 'BHT-9SU9-VCUU-8CLY',
+      status: 'active' as const,
+      tier: 'Gói 1 ngày',
+      ownerName: 'admin',
+      expiresAt: '24/12/2026 07:39:49',
+      activatedAt: '23/12/2026 07:39:49',
+      lastCheckedAt: '23/12/2026 07:39:49',
+      deviceId: 'BHT-WIN-5000181D61FE',
+      source: 'apps_script' as const,
+    };
+
+    const stillValid = enforceLocalLicenseExpiry(activeLic, new Date(2026, 11, 24, 7, 30, 0));
+    expect(stillValid?.status).toBe('active');
+
+    const expiredNextDay = enforceLocalLicenseExpiry(activeLic, new Date(2026, 11, 25, 6, 44, 23));
+    expect(expiredNextDay?.status).toBe('expired');
+    expect(expiredNextDay?.message).toContain('24/12/2026 07:39:49');
   });
 });

@@ -40,9 +40,11 @@ import {
 } from './engines/imageTools';
 import {
   computeTrialStatus,
+  isDateExpired,
   loadLocalTrialAnchor,
   loadSavedLicense,
   syncTrialAndLicenseWithHost,
+  verifySavedLicenseOnline,
 } from './engines/licenseEngine';
 import { recognizePageOffline } from './engines/ocrEngine';
 import { cleanPageImageDataUrl } from './engines/pdfCleaner';
@@ -209,7 +211,9 @@ export function App() {
     setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3800);
   }, []);
 
-  const isLicensed = license?.status === 'active';
+  const isLicensed = Boolean(
+    license && license.status === 'active' && !isDateExpired(license.expiresAt || '')
+  );
   const isTrialBlocked = !isLicensed && trialStatus.isExpired;
 
   const requireActiveTrialOrLicense = useCallback(() => {
@@ -245,7 +249,14 @@ export function App() {
     listRecentProjects().then(setRecentProjects);
     syncTrialAndLicenseWithHost().then(({ trial, license: hostLic }) => {
       setTrialStatus(trial);
-      if (hostLic) setLicense(hostLic);
+      if (hostLic) {
+        setLicense(hostLic);
+        if (hostLic.key) {
+          void verifySavedLicenseOnline(hostLic, trial.deviceId).then((verified) => {
+            setLicense(verified);
+          });
+        }
+      }
     });
   }, []);
 

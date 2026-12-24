@@ -28,6 +28,7 @@ import {
   activateLicenseWithGoogleSheet,
   checkForAppUpdate,
   clearSavedLicense,
+  isDateExpired,
   loadLicenseConfig,
 } from '../engines/licenseEngine';
 import {
@@ -722,7 +723,9 @@ export const CoffeeModal: React.FC<{
 
   if (!open) return null;
 
-  const isLicenseActive = license?.status === 'active';
+  const isLicenseActive = Boolean(
+    license && license.status === 'active' && !isDateExpired(license.expiresAt || '')
+  );
 
   const handleActivateKey = async () => {
     setActivating(true);
@@ -766,7 +769,7 @@ export const CoffeeModal: React.FC<{
             <span className="rounded-lg bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
               v{APP_INFO.version}
             </span>
-            {isLicenseActive ? (
+            {license && isLicenseActive ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                 <ShieldCheck className="h-3.5 w-3.5" /> Đã kích hoạt ({license.tier})
               </span>
@@ -917,7 +920,7 @@ export const CoffeeModal: React.FC<{
                 </div>
               )}
 
-              {isLicenseActive ? (
+              {license && isLicenseActive ? (
                 <div className="rounded-xl border border-emerald-300 bg-white p-2.5 text-[11px] text-emerald-900 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-emerald-700">
@@ -938,23 +941,34 @@ export const CoffeeModal: React.FC<{
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={licenseKeyInput}
-                    onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
-                    placeholder="Nhập Key bản quyền (VD: BHT-XXXX-XXXX-XXXX)"
-                    className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
-                  />
-                  <button
-                    type="button"
-                    disabled={activating || !licenseKeyInput.trim()}
-                    onClick={handleActivateKey}
-                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {activating ? 'Đang kích hoạt...' : 'Kích hoạt Key'}
-                  </button>
+                <div className="space-y-2">
+                  {license && license.status !== 'active' && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800">
+                      ⚠️ Key <code className="font-mono font-bold">{license.key}</code>{' '}
+                      {license.status === 'revoked'
+                        ? 'đã bị khóa bởi tác giả.'
+                        : `đã hết hạn (${license.expiresAt || 'hết hiệu lực'}).`}{' '}
+                      Vui lòng nhập Key mới để tiếp tục.
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={licenseKeyInput}
+                      onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
+                      placeholder="Nhập Key bản quyền (VD: BHT-XXXX-XXXX-XXXX)"
+                      className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
+                    />
+                    <button
+                      type="button"
+                      disabled={activating || !licenseKeyInput.trim()}
+                      onClick={handleActivateKey}
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {activating ? 'Đang kích hoạt...' : 'Kích hoạt Key'}
+                    </button>
+                  </div>
                 </div>
               )}
 

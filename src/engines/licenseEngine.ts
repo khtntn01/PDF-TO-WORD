@@ -179,11 +179,31 @@ export function loadLicenseConfig(): GoogleSheetLicenseConfig {
   };
 }
 
-export function loadSavedLicense(): LicenseActivation | null {
+export function enforceLocalLicenseExpiry(
+  license: LicenseActivation | null,
+  now = new Date()
+): LicenseActivation | null {
+  if (!license) return null;
+  if (license.status === 'active' && license.expiresAt && isDateExpired(license.expiresAt, now)) {
+    return {
+      ...license,
+      status: 'expired',
+      message: `Mã bản quyền đã hết hạn (${license.expiresAt}).`,
+    };
+  }
+  return license;
+}
+
+export function loadSavedLicense(now = new Date()): LicenseActivation | null {
   const raw = safeStorageGet(LICENSE_STORAGE_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as LicenseActivation;
+    const parsed = JSON.parse(raw) as LicenseActivation;
+    const checked = enforceLocalLicenseExpiry(parsed, now);
+    if (checked && parsed.status === 'active' && checked.status === 'expired') {
+      safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(checked));
+    }
+    return checked;
   } catch {
     return null;
   }
@@ -255,11 +275,16 @@ export async function syncTrialAndLicenseWithHost(): Promise<{
         };
         if (host.ok && host.deviceId && host.firstRunMs && host.lastSeenMs) {
           saveLocalTrialAnchor(host.deviceId, host.firstRunMs, host.lastSeenMs);
-          if (host.license && host.license.status === 'active') {
-            safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(host.license));
-          } else if (localLicense && localLicense.status === 'active') {
-            // Sync local activated key up to host registry if needed
-            saveLicenseActivation(localLicense);
+          const rawLic = host.license || localLicense;
+          const checkedLic = enforceLocalLicenseExpiry(rawLic);
+          if (checkedLic) {
+            safeStorageSet(LICENSE_STORAGE_KEY, JSON.stringify(checkedLic));
+            if (rawLic && rawLic.status === 'active' && checkedLic.status === 'expired') {
+              saveLicenseActivation(checkedLic);
+            } else if (!host.license && localLicense && checkedLic.status === 'active') {
+              // Sync local activated key up to host registry if needed
+              saveLicenseActivation(checkedLic);
+            }
           }
           return {
             trial: computeTrialStatus({
@@ -269,7 +294,7 @@ export async function syncTrialAndLicenseWithHost(): Promise<{
               tampered: Boolean(host.tampered || localAnchor.tampered),
               persistedInDesktop: Boolean(host.isDesktop),
             }),
-            license: host.license || localLicense,
+            license: checkedLic,
           };
         }
       }
@@ -713,6 +738,65 @@ export async function activateLicenseWithGoogleSheet(params: {
     saveLicenseActivation(evaluated);
   }
   return evaluated;
+}
+
+/**
+ * Re-verifies a saved license against Google Apps Script on startup so keys
+ * that expired or were revoked (BiKhoa / HetHan) on Google Sheet are updated immediately.
+ * If offline, keeps the local expiry-checked license without blocking.
+ */
+export async function verifySavedLicenseOnline(
+  license: LicenseActivation,
+  deviceId: string,
+  sheetUrl?: string
+): Promise<LicenseActivation> {
+  const checkedLocal = enforceLocalLicenseExpiry(license) || license;
+  const url = (sheetUrl ?? APP_INFO.defaultLicenseSheetUrl).trim();
+  if (!url || !isAppsScriptUrl(url) || !checkedLocal.key) {
+    return checkedLocal;
+  }
+
+  try {
+    const data = await postAppsScriptJson<{
+      ok?: boolean;
+      status?: string;
+      tier?: string;
+      ownerName?: string;
+      expiresAt?: string;
+      maxDevices?: number;
+      message?: string;
+    }>(url, {
+      action: 'verify',
+      key: checkedLocal.key,
+      deviceId,
+      appVersion: APP_INFO.version,
+    });
+
+    const rawStatus = (data.status || (data.ok ? 'active' : 'invalid')).toLowerCase();
+    const status: LicenseActivation['status'] =
+      rawStatus === 'active'
+        ? 'active'
+        : rawStatus === 'expired'
+        ? 'expired'
+        : rawStatus === 'revoked'
+        ? 'revoked'
+        : 'invalid';
+
+    const updated: LicenseActivation = enforceLocalLicenseExpiry({
+      ...checkedLocal,
+      status,
+      tier: data.tier || checkedLocal.tier,
+      ownerName: data.ownerName ?? checkedLocal.ownerName,
+      expiresAt: data.expiresAt || checkedLocal.expiresAt,
+      maxDevices: data.maxDevices ?? checkedLocal.maxDevices,
+      lastCheckedAt: new Date().toLocaleString('vi-VN'),
+      message: data.message || checkedLocal.message,
+    })!;
+    saveLicenseActivation(updated);
+    return updated;
+  } catch {
+    return checkedLocal;
+  }
 }
 
 export function compareSemver(a: string, b: string): number {
