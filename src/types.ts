@@ -96,6 +96,7 @@ export interface PageItem {
   extractedText: string;
   sourceType: 'pdf' | 'image' | 'demo' | 'blank';
   shadowRemoved?: boolean;
+  watermarkCleaned?: boolean;
   rotation: 0 | 90 | 180 | 270;
   cropBox?: PageCropBox | null;
   annotations: PdfAnnotation[];
@@ -110,6 +111,12 @@ export interface RecognitionOptions {
   underlineCorrect: boolean;
   autoCropOptimize: boolean;
   sharpness: ImageSharpness;
+  removeWatermark: boolean;
+  removeHeader: boolean;
+  removeFooter: boolean;
+  headerCutPercent: number;
+  footerCutPercent: number;
+  watermarkKeywords: string;
 }
 
 export interface WordExportOptions {

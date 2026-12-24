@@ -122,6 +122,29 @@ function buildExamPrompt(
     options.keepSolutions
       ? 'Giữ nguyên cả phần Lời giải / Hướng dẫn giải nếu có trong trang.'
       : 'BỎ QUA phần Lời giải / Hướng dẫn giải, chỉ lấy phần đề bài và các phương án.',
+    ...(options.removeWatermark
+      ? [
+          `XÓA WATERMARK: Bỏ qua hoàn toàn mọi chữ chìm, chữ xoay chéo, logo mờ hoặc đường dẫn website quảng cáo in đè nền trang${
+            options.watermarkKeywords?.trim()
+              ? ` (đặc biệt loại bỏ các từ khóa: ${options.watermarkKeywords.trim()})`
+              : ''
+          }.`,
+        ]
+      : []),
+    ...(options.removeHeader
+      ? [
+          `XÓA HEADER: Bỏ qua hoàn toàn phần tiêu đề đầu trang (Header) nằm ở khoảng ${
+            options.headerCutPercent || 8
+          }% mép trên trang (ví dụ tên website, tên tài liệu lặp lại, số trang ở đầu trang).`,
+        ]
+      : []),
+    ...(options.removeFooter
+      ? [
+          `XÓA FOOTER: Bỏ qua hoàn toàn phần chân trang (Footer) nằm ở khoảng ${
+            options.footerCutPercent || 8
+          }% mép dưới trang (ví dụ số trang, tên tác giả/nguồn, đường kẻ chân trang).`,
+        ]
+      : []),
     'Chỉ xuất nội dung văn bản + HTML định dạng + LaTeX, không thêm lời mở đầu hay giải thích thừa.',
   ];
 

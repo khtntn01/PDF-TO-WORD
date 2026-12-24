@@ -44,6 +44,9 @@ interface WordInspectorPanelProps {
   onCopyAllText: () => void;
   copiedToast: boolean;
   isExporting: boolean;
+  isCleaningPdf?: boolean;
+  onCleanPdfPages: () => void;
+  onRestoreCleanedPages: () => void;
   qaSectionRef: React.RefObject<HTMLDivElement | null>;
   onUpdateFigureScale: (figId: string, scalePercent: number) => void;
 }
@@ -70,6 +73,9 @@ export const WordInspectorPanel: React.FC<WordInspectorPanelProps> = ({
   onCopyAllText,
   copiedToast,
   isExporting,
+  isCleaningPdf = false,
+  onCleanPdfPages,
+  onRestoreCleanedPages,
   qaSectionRef,
   onUpdateFigureScale,
 }) => {
@@ -323,6 +329,120 @@ export const WordInspectorPanel: React.FC<WordInspectorPanelProps> = ({
             />
             <span>Giữ phần lời giải (nếu có)</span>
           </label>
+        </div>
+
+        {/* Watermark / Header / Footer Cleanup */}
+        <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-extrabold text-amber-950">
+              🧹 Xóa Watermark · Header · Footer
+            </span>
+          </div>
+          <div className="space-y-1.5 text-[11px] text-slate-700">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={recognitionOptions.removeWatermark}
+                onChange={(e) => onUpdateRecognitionOptions({ removeWatermark: e.target.checked })}
+                className="accent-amber-600"
+              />
+              <span>Xóa Watermark (chữ chìm, ảnh mờ, link)</span>
+            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={recognitionOptions.removeHeader}
+                  onChange={(e) => onUpdateRecognitionOptions({ removeHeader: e.target.checked })}
+                  className="accent-amber-600"
+                />
+                <span>Xóa Header (đầu trang)</span>
+              </label>
+              {recognitionOptions.removeHeader && (
+                <div className="flex items-center gap-1 text-[10px]">
+                  <input
+                    type="number"
+                    min={2}
+                    max={30}
+                    value={recognitionOptions.headerCutPercent}
+                    onChange={(e) =>
+                      onUpdateRecognitionOptions({
+                        headerCutPercent: Math.max(2, Math.min(30, Number(e.target.value) || 8)),
+                      })
+                    }
+                    className="w-11 rounded border border-amber-300 bg-white px-1 py-0.5 text-center font-bold"
+                  />
+                  <span>%</span>
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={recognitionOptions.removeFooter}
+                  onChange={(e) => onUpdateRecognitionOptions({ removeFooter: e.target.checked })}
+                  className="accent-amber-600"
+                />
+                <span>Xóa Footer (chân trang)</span>
+              </label>
+              {recognitionOptions.removeFooter && (
+                <div className="flex items-center gap-1 text-[10px]">
+                  <input
+                    type="number"
+                    min={2}
+                    max={30}
+                    value={recognitionOptions.footerCutPercent}
+                    onChange={(e) =>
+                      onUpdateRecognitionOptions({
+                        footerCutPercent: Math.max(2, Math.min(30, Number(e.target.value) || 8)),
+                      })
+                    }
+                    className="w-11 rounded border border-amber-300 bg-white px-1 py-0.5 text-center font-bold"
+                  />
+                  <span>%</span>
+                </div>
+              )}
+            </div>
+            {recognitionOptions.removeWatermark && (
+              <input
+                type="text"
+                value={recognitionOptions.watermarkKeywords}
+                onChange={(e) =>
+                  onUpdateRecognitionOptions({ watermarkKeywords: e.target.value })
+                }
+                placeholder="Từ khóa watermark (tùy chọn, cách nhau dấu phẩy)"
+                className="w-full rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+              />
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              disabled={
+                pages.length === 0 ||
+                isCleaningPdf ||
+                (!recognitionOptions.removeWatermark &&
+                  !recognitionOptions.removeHeader &&
+                  !recognitionOptions.removeFooter)
+              }
+              onClick={onCleanPdfPages}
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-45 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {isCleaningPdf ? 'Đang làm sạch...' : 'Xóa trực tiếp trên PDF'}
+            </button>
+            {pages.some((p) => p.watermarkCleaned) && (
+              <button
+                type="button"
+                onClick={onRestoreCleanedPages}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                title="Khôi phục ảnh PDF gốc trước khi xóa"
+              >
+                ↺ Gốc
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

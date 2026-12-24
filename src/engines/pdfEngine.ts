@@ -3,6 +3,7 @@ import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FigureCrop, PageItem, ProviderMode, RecognitionOptions } from '../types';
 import { repairLatexExpression } from './formulaRepair';
 import { cropFigureFromDataUrl, detectBlankCanvas, detectFiguresHeuristic } from './imageTools';
+import { isWatermarkTextItem } from './pdfCleaner';
 import { normalizeVietnamesePdfText } from './vietnamesePdfNormalizer';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
@@ -667,7 +668,29 @@ export async function extract2dPdfPageStructuredText(
       if (str.includes('tailieu') || str.includes('http://')) continue;
     }
 
+    if (
+      options.removeWatermark &&
+      isWatermarkTextItem(str, tx, fontSize, y, options.watermarkKeywords)
+    ) {
+      continue;
+    }
+
     atoms.push({ str, x, y, w, h, fontSize, fontName: realFont });
+  }
+
+  const headerCutoff = options.removeHeader
+    ? Math.max(0.01, Math.min(0.35, (options.headerCutPercent || 8) / 100))
+    : 0;
+  const footerCutoff = options.removeFooter
+    ? 1 - Math.max(0.01, Math.min(0.35, (options.footerCutPercent || 8) / 100))
+    : 1;
+
+  if (options.removeHeader || options.removeFooter) {
+    atoms = atoms.filter((a) => a.y >= headerCutoff && a.y <= footerCutoff);
+    figures = figures.filter((f) => {
+      const cy = f.y + f.h * 0.5;
+      return cy >= headerCutoff && cy <= footerCutoff;
+    });
   }
 
   if (atoms.length === 0) return '';

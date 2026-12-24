@@ -45,6 +45,7 @@ import {
   syncTrialAndLicenseWithHost,
 } from './engines/licenseEngine';
 import { recognizePageOffline } from './engines/ocrEngine';
+import { cleanPageImageDataUrl } from './engines/pdfCleaner';
 import { detectPdfPageFigures, loadPdfDocumentPages } from './engines/pdfEngine';
 import {
   createBlankPageItem,
@@ -140,7 +141,14 @@ export function App() {
     underlineCorrect: true,
     autoCropOptimize: true,
     sharpness: 'high',
+    removeWatermark: true,
+    removeHeader: false,
+    removeFooter: false,
+    headerCutPercent: 8,
+    footerCutPercent: 8,
+    watermarkKeywords: '',
   });
+  const [isCleaningPdf, setIsCleaningPdf] = useState(false);
 
   const [wordOptions, setWordOptions] = useState<WordExportOptions>({
     fontFamily: 'Times New Roman',
@@ -772,6 +780,79 @@ export function App() {
     showToast(`Đã khử bóng sáng đẹp cho Trang ${activePage.pageNumber}.`);
   };
 
+  const handleCleanPdfPages = async () => {
+    if (pages.length === 0) return;
+    if (!requireActiveTrialOrLicense()) return;
+    if (
+      !recognitionOptions.removeWatermark &&
+      !recognitionOptions.removeHeader &&
+      !recognitionOptions.removeFooter
+    ) {
+      showToast('Vui lòng tick chọn ít nhất 1 mục (Watermark, Header hoặc Footer) để xóa.');
+      return;
+    }
+
+    const selected = pages.filter((p) => p.selected);
+    const targets = selected.length > 0 ? selected : pages;
+    const targetIds = new Set(targets.map((p) => p.id));
+
+    setIsCleaningPdf(true);
+    showToast(`Đang xóa Watermark / Header / Footer cho ${targets.length} trang...`);
+
+    try {
+      const cleanedMap = new Map<string, { cleanUrl: string; origUrl: string }>();
+      for (const p of targets) {
+        const origUrl = p.originalDataUrl || p.previewDataUrl;
+        const cleanUrl = await cleanPageImageDataUrl(origUrl, {
+          removeWatermark: recognitionOptions.removeWatermark,
+          removeHeader: recognitionOptions.removeHeader,
+          removeFooter: recognitionOptions.removeFooter,
+          headerCutPercent: recognitionOptions.headerCutPercent,
+          footerCutPercent: recognitionOptions.footerCutPercent,
+          watermarkKeywords: recognitionOptions.watermarkKeywords,
+        });
+        cleanedMap.set(p.id, { cleanUrl, origUrl });
+      }
+
+      setPages((prev) =>
+        prev.map((p) => {
+          const res = cleanedMap.get(p.id);
+          if (!res || !targetIds.has(p.id)) return p;
+          return {
+            ...p,
+            originalDataUrl: res.origUrl,
+            previewDataUrl: res.cleanUrl,
+            watermarkCleaned: true,
+          };
+        })
+      );
+
+      const parts = [
+        recognitionOptions.removeWatermark ? 'Watermark' : '',
+        recognitionOptions.removeHeader ? 'Header' : '',
+        recognitionOptions.removeFooter ? 'Footer' : '',
+      ].filter(Boolean);
+      showToast(
+        `Đã xóa ${parts.join(', ')} cho ${targets.length} trang PDF! Có thể lưu PDF mới hoặc chuyển sang Word ngay.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Lỗi khi làm sạch PDF.');
+    } finally {
+      setIsCleaningPdf(false);
+    }
+  };
+
+  const handleRestoreCleanedPages = () => {
+    setPages((prev) =>
+      prev.map((p) =>
+        p.watermarkCleaned && p.originalDataUrl
+          ? { ...p, previewDataUrl: p.originalDataUrl, watermarkCleaned: false }
+          : p
+      )
+    );
+    showToast('Đã khôi phục ảnh PDF gốc trước khi xóa Watermark / Header / Footer.');
+  };
+
   // QA Audit
   const auditSummary = useMemo(
     () => auditRecognizedPages(pages, reviewedMap),
@@ -963,6 +1044,7 @@ export function App() {
         onStopRecognition={() => abortRef.current?.abort()}
         onAutoDetectFigures={handleAutoDetectFigures}
         onRemoveShadows={handleRemoveShadows}
+        onCleanPdfPages={handleCleanPdfPages}
         onOpenSlideModal={() => {
           if (!requireActiveTrialOrLicense()) return;
           setSlideScript(buildInitialSlideScript(pages));
@@ -1572,6 +1654,9 @@ export function App() {
             }}
             copiedToast={copiedToast}
             isExporting={isExporting}
+            isCleaningPdf={isCleaningPdf}
+            onCleanPdfPages={handleCleanPdfPages}
+            onRestoreCleanedPages={handleRestoreCleanedPages}
             qaSectionRef={qaSectionRef}
             onUpdateFigureScale={(figId, scalePercent) => {
               if (!activePage) return;

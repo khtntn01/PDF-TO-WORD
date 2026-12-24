@@ -212,6 +212,8 @@ export async function exportPagesToPdfBytes(
 
     if (
       page.sourceType === 'pdf' &&
+      !page.watermarkCleaned &&
+      !page.shadowRemoved &&
       page.sourceDocId &&
       page.sourcePageIndex !== undefined &&
       sourceDocsMap.has(page.sourceDocId)

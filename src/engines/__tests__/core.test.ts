@@ -5,6 +5,7 @@ import { generateSingleDocxBlob, latexToOmml } from '../docxExporter';
 import { repairLatexExpression, validateKatexFormula } from '../formulaRepair';
 import { recognizePageWithGeminiPool, resolveGeminiApiModel } from '../geminiEngine';
 import { stripSolutionsIfNeeded, wrapInlineMathTokens } from '../pdfEngine';
+import { isWatermarkTextItem } from '../pdfCleaner';
 import { exportPagesToPdfBytes } from '../pdfManipulator';
 import { auditRecognizedPages } from '../qaAuditor';
 import {
@@ -554,5 +555,28 @@ Nội dung bên trái hình vẽ
     const anchor = loadLocalTrialAnchor(start);
     expect(anchor.tampered).toBe(false);
     expect(anchor.firstRunAt).toBe(start);
+  });
+
+  it('detects diagonal, oversized, URL, and keyword watermarks while keeping normal text', () => {
+    // Diagonal 45-degree watermark
+    expect(isWatermarkTextItem('BẢN QUYỀN THẦY A', [0.7, 0.7, -0.7, 0.7, 100, 300], 24, 0.5)).toBe(
+      true
+    );
+    // Giant overlay text in middle of page
+    expect(isWatermarkTextItem('TAILIEUMOI', [1, 0, 0, 1, 100, 400], 42, 0.5)).toBe(true);
+    // Promo URL
+    expect(isWatermarkTextItem('https://tailieupro.com/vat-ly-12', [1, 0, 0, 1, 20, 50], 11, 0.05)).toBe(
+      true
+    );
+    // Custom keyword match
+    expect(
+      isWatermarkTextItem('Tài liệu lưu hành nội bộ - Lớp 12A', [1, 0, 0, 1, 50, 500], 12, 0.5, 'lưu hành nội bộ, mật')
+    ).toBe(true);
+    // Normal upright exam text should NOT be flagged
+    expect(isWatermarkTextItem('Câu 1. Một vật dao động điều hòa với chu kì T.', [1, 0, 0, 1, 40, 500], 12, 0.4)).toBe(
+      false
+    );
+    // 90-degree short axis label should NOT be flagged as watermark
+    expect(isWatermarkTextItem('x (cm)', [0, 1, -1, 0, 200, 400], 10, 0.5)).toBe(false);
   });
 });

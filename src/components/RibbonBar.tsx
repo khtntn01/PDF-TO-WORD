@@ -117,6 +117,7 @@ interface RibbonBarProps {
   onStopRecognition: () => void;
   onAutoDetectFigures: () => void;
   onRemoveShadows: () => void;
+  onCleanPdfPages: () => void;
   onOpenSlideModal: () => void;
   onExportWord: () => void;
   onExportMarkdownZip: () => void;
@@ -191,6 +192,7 @@ export const RibbonBar: React.FC<RibbonBarProps> = ({
   onStopRecognition,
   onAutoDetectFigures,
   onRemoveShadows,
+  onCleanPdfPages,
   onOpenSlideModal,
   onExportWord,
   onExportMarkdownZip,
@@ -530,6 +532,7 @@ export const RibbonBar: React.FC<RibbonBarProps> = ({
             </div>
             {ribbonBtn(onUndoAnnotation, <Undo2 className="h-4 w-4" />, 'Hoàn tác', false, !canUndo)}
             {ribbonBtn(onClearPageAnnotations, <Trash2 className="h-4 w-4 text-rose-600" />, 'Xóa hết nét', false, !hasActivePage)}
+            {ribbonBtn(onCleanPdfPages, <Sparkles className="h-4 w-4 text-amber-600" />, 'Xóa WM / H-F', false, pagesCount === 0)}
             {ribbonBtn(onExportEditedPdf, <FileDown className="h-4 w-4 text-blue-600" />, 'Lưu PDF mới', false, pagesCount === 0)}
           </>
         )}
