@@ -214,17 +214,25 @@ export function App() {
   const isLicensed = Boolean(
     license && license.status === 'active' && !isDateExpired(license.expiresAt || '')
   );
-  const isTrialBlocked = !isLicensed && trialStatus.isExpired;
+  const isLicenseExpiredOrRevoked = Boolean(
+    license &&
+      (license.status === 'expired' ||
+        license.status === 'revoked' ||
+        (license.status === 'active' && isDateExpired(license.expiresAt || '')))
+  );
+  const isAccessBlocked = !isLicensed && (trialStatus.isExpired || isLicenseExpiredOrRevoked);
 
   const requireActiveTrialOrLicense = useCallback(() => {
-    if (isLicensed || !trialStatus.isExpired) return true;
+    if (!isAccessBlocked) return true;
     showToast(
-      `Đã hết ${APP_INFO.trialDays} ngày dùng thử. Vui lòng nhập Key bản quyền từ tác giả ${APP_INFO.author} để tiếp tục.`
+      isLicenseExpiredOrRevoked
+        ? `Key bản quyền đã hết hạn (${license?.expiresAt || ''}). Vui lòng nhập Key mới từ tác giả ${APP_INFO.author} để tiếp tục.`
+        : `Đã hết ${APP_INFO.trialDays} ngày dùng thử. Vui lòng nhập Key bản quyền từ tác giả ${APP_INFO.author} để tiếp tục.`
     );
     setCoffeeAutoCheckUpdate(false);
     setCoffeeModalOpen(true);
     return false;
-  }, [isLicensed, trialStatus.isExpired, showToast]);
+  }, [isAccessBlocked, isLicenseExpiredOrRevoked, license?.expiresAt, showToast]);
 
   const handleGoHome = useCallback(() => {
     abortRef.current?.abort();
@@ -1081,21 +1089,48 @@ export function App() {
         trialStatus={trialStatus}
       />
 
-      {isTrialBlocked && (
-        <div className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-900">
-          <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>🔒 Đã hết thời hạn dùng thử {trialStatus.totalDays} ngày.</strong> Vui lòng liên hệ tác giả <strong>{APP_INFO.author}</strong> để nhận Key bản quyền mở khóa tiếp tục chuyển đổi và xuất tệp.
-            </span>
+      {isAccessBlocked && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-rose-200 bg-white p-6 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-100 text-2xl">
+              🔒
+            </div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              {isLicenseExpiredOrRevoked
+                ? license?.status === 'revoked'
+                  ? 'Key bản quyền đã bị khóa'
+                  : 'Key bản quyền đã hết hạn'
+                : `Đã hết ${trialStatus.totalDays} ngày dùng thử`}
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600">
+              {isLicenseExpiredOrRevoked ? (
+                <>
+                  Mã Key <code className="font-mono font-bold text-rose-700">{license?.key}</code>{' '}
+                  {license?.status === 'revoked'
+                    ? 'đã bị khóa.'
+                    : `đã hết hạn vào ${license?.expiresAt || 'trước đó'}.`}{' '}
+                  Phần mềm tạm khóa tất cả tính năng cho đến khi được kích hoạt Key mới.
+                </>
+              ) : (
+                <>
+                  Thời hạn dùng thử {trialStatus.totalDays} ngày trên máy này đã kết thúc. Vui lòng
+                  nhập Key bản quyền từ tác giả <strong>{APP_INFO.author}</strong> để tiếp tục sử
+                  dụng.
+                </>
+              )}
+            </p>
+            <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              Mã máy (HWID): <code className="font-mono font-bold text-slate-800">{trialStatus.deviceId}</code>
+            </div>
             <button
               type="button"
               onClick={() => {
                 setCoffeeAutoCheckUpdate(false);
                 setCoffeeModalOpen(true);
               }}
-              className="rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700 cursor-pointer"
+              className="w-full rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 cursor-pointer"
             >
-              🔑 Nhập Key bản quyền ngay
+              🔑 Nhập Key bản quyền để mở khóa
             </button>
           </div>
         </div>
