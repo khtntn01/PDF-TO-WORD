@@ -151,6 +151,7 @@ export function App() {
     watermarkKeywords: '',
   });
   const [isCleaningPdf, setIsCleaningPdf] = useState(false);
+  const [isVerifyingRenewal, setIsVerifyingRenewal] = useState(false);
 
   const [wordOptions, setWordOptions] = useState<WordExportOptions>({
     fontFamily: 'Times New Roman',
@@ -1122,16 +1123,48 @@ export function App() {
             <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
               Mã máy (HWID): <code className="font-mono font-bold text-slate-800">{trialStatus.deviceId}</code>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCoffeeAutoCheckUpdate(false);
-                setCoffeeModalOpen(true);
-              }}
-              className="w-full rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 cursor-pointer"
-            >
-              🔑 Nhập Key bản quyền để mở khóa
-            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCoffeeAutoCheckUpdate(false);
+                  setCoffeeModalOpen(true);
+                }}
+                className="w-full rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 cursor-pointer"
+              >
+                🔑 Nhập Key bản quyền để mở khóa
+              </button>
+              {isLicenseExpiredOrRevoked && license?.key && (
+                <button
+                  type="button"
+                  disabled={isVerifyingRenewal}
+                  onClick={async () => {
+                    setIsVerifyingRenewal(true);
+                    try {
+                      const verified = await verifySavedLicenseOnline(license, trialStatus.deviceId);
+                      setLicense(verified);
+                      if (verified.status === 'active' && !isDateExpired(verified.expiresAt || '')) {
+                        showToast(
+                          `✅ Đã gia hạn thành công (${verified.tier}) · Hạn dùng: ${verified.expiresAt || 'Vĩnh viễn'}`
+                        );
+                      } else {
+                        showToast(
+                          verified.message ||
+                            'Key hiện tại vẫn đang hết hạn/bị khóa trên hệ thống. Vui lòng liên hệ tác giả Bùi Hoàng Thuấn.'
+                        );
+                      }
+                    } finally {
+                      setIsVerifyingRenewal(false);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                >
+                  {isVerifyingRenewal
+                    ? '⏳ Đang kiểm tra gia hạn từ máy chủ...'
+                    : '🔄 Kiểm tra gia hạn Key hiện tại'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

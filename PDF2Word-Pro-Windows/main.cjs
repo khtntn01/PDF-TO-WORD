@@ -180,7 +180,7 @@ function reconcileDesktopTrialAndLicense(incomingFirstRunMs = 0, incomingLastSee
     lastSeenMs = Math.max(nowMs, ...validRecords.map((r) => r.lastSeenMs));
     for (const r of validRecords) {
       const dec = decodeVerifiedLicense(r.licenseB64, r.licenseSig, hwDeviceId);
-      if (dec && dec.status === 'active') {
+      if (dec && dec.key) {
         license = dec;
         break;
       }
@@ -215,7 +215,7 @@ function persistAllAnchors({ deviceId, firstRunMs, lastSeenMs, license }) {
   const trialSig = hmacHex(`TRIAL|${deviceId}|${firstRunMs}|${lastSeenMs}`);
   let licenseB64 = '';
   let licenseSig = '';
-  if (license && license.status === 'active') {
+  if (license && license.key) {
     licenseB64 = Buffer.from(JSON.stringify(license), 'utf8').toString('base64');
     licenseSig = hmacHex(`LIC|${deviceId}|${licenseB64}`);
   }
